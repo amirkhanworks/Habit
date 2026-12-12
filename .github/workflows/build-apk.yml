@@ -73,11 +73,11 @@ jobs:
           disable-animations: true
           script: |
             adb logcat -c || true
-            gradle connectedDebugAndroidTest --stacktrace || echo "TESTS_FAILED" > e2e-failed.txt
+            gradle connectedDebugAndroidTest -Pandroid.injected.androidTest.leaveApksInstalledAfterRun=true --stacktrace || echo "TESTS_FAILED" > e2e-failed.txt
             mkdir -p qa && adb pull /sdcard/Android/data/com.amirfatima.habit/files/qa qa/light || true
             adb logcat -d > qa/logcat.txt || true
             adb shell cmd uimode night yes
-            gradle connectedDebugAndroidTest || true
+            gradle connectedDebugAndroidTest -Pandroid.injected.androidTest.leaveApksInstalledAfterRun=true || true
             adb pull /sdcard/Android/data/com.amirfatima.habit/files/qa qa/dark || true
             adb shell cmd uimode night no
       - name: Collect results

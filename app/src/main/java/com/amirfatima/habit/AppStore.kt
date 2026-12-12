@@ -41,7 +41,7 @@ class AppStore(private val ctx: Context) {
         val chars = "abcdefghjkmnpqrstuvwxyz23456789"
         val rnd = java.security.SecureRandom()
         val code = (0 until 5).joinToString("-") { (0 until 4).map { chars[rnd.nextInt(chars.length)] }.joinToString("") }
-        setHousehold(code)
+        applyHousehold(code)
         return code
     }
 
@@ -49,11 +49,11 @@ class AppStore(private val ctx: Context) {
     fun joinHousehold(input: String): Boolean {
         val code = input.trim().lowercase().replace(" ", "")
         if (!Regex("^[a-z0-9]{4}(-[a-z0-9]{4}){4}$").matches(code)) return false
-        setHousehold(code)
+        applyHousehold(code)
         return true
     }
 
-    private fun setHousehold(code: String) {
+    private fun applyHousehold(code: String) {
         prefs.edit().putString("household", code).remove("partner_data").apply()
         household = code
         sync.household = code

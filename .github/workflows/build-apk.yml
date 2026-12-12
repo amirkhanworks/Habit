@@ -73,6 +73,11 @@ jobs:
           disable-animations: true
           script: |
             adb logcat -c || true
+            adb shell pm disable-user --user 0 com.google.android.apps.nexuslauncher || true
+            adb shell settings put global anr_show_background 0 || true
+            adb shell settings put global hide_error_dialogs 1 || true
+            adb shell input keyevent KEYCODE_WAKEUP || true
+            sleep 20
             gradle connectedDebugAndroidTest -Pandroid.injected.androidTest.leaveApksInstalledAfterRun=true --stacktrace || echo "TESTS_FAILED" > e2e-failed.txt
             mkdir -p qa && adb pull /sdcard/Android/data/com.amirfatima.habit/files/qa qa/light || true
             adb logcat -d > qa/logcat.txt || true

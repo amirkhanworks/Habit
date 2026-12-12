@@ -20,6 +20,9 @@ import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performTextReplacement
 import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performScrollToNode
+import androidx.compose.ui.test.performScrollToIndex
+import androidx.compose.ui.test.hasScrollAction
 import androidx.compose.ui.test.hasScrollAction
 import androidx.compose.ui.test.onFirst
 import androidx.test.core.app.ActivityScenario
@@ -129,8 +132,10 @@ class AppFlowTest {
         // Progress tab: week and month dashboards
         rule.onNodeWithText("Progress").performClick()
         rule.onNodeWithText("This week").assertIsDisplayed()
-        rule.onNodeWithText("Habits").performScrollTo().assertIsDisplayed()
         screenshot("progress-week")
+        rule.onNode(hasScrollAction()).performScrollToNode(hasText("Habits", ignoreCase = true))
+        screenshot("progress-week-habits")
+        rule.onNode(hasScrollAction()).performScrollToIndex(0)
         rule.onNodeWithContentDescription("Previous").performClick()
         rule.onNodeWithText("Last week").assertIsDisplayed()
         rule.onNodeWithContentDescription("Next").performClick()

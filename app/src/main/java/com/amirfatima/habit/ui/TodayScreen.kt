@@ -175,7 +175,7 @@ fun TodayScreen(
                         }
                     }
                     if (resting.isNotEmpty()) {
-                        SectionHeader("Not scheduled today")
+                        SectionHeader(if (selectedDate == today) "Not scheduled today" else "Not scheduled this day")
                         Card {
                             resting.forEachIndexed { i, h ->
                                 if (i > 0) Separator(indent = 68.dp)

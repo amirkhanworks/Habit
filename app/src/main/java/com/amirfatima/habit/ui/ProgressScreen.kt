@@ -72,7 +72,6 @@ fun ProgressScreen(
     var mode by rememberSaveable { mutableStateOf(0) } // 0 = week, 1 = month
     // How many weeks / months back from the current one.
     var offset by rememberSaveable { mutableStateOf(0) }
-    LaunchedEffect(mode) { offset = 0 }
     LaunchedEffect(tab) { if (tab == 1) store.syncNow() }
 
     val data: PersonData? = if (tab == 0) store.my else store.partner
@@ -105,7 +104,9 @@ fun ProgressScreen(
             Spacer(Modifier.height(16.dp))
             Segmented(listOf(store.myName, store.partnerName), tab, onTab)
             Spacer(Modifier.height(10.dp))
-            Segmented(listOf("Week", "Month"), mode, { mode = it })
+            // Switching Week/Month goes back to the current period. (Done here, not in an effect, so turning
+            // the phone doesn't also jump back.)
+            Segmented(listOf("Week", "Month"), mode, { if (it != mode) { mode = it; offset = 0 } })
             Spacer(Modifier.height(8.dp))
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                 IconButton(onClick = { offset++ }, enabled = offset < 104) {

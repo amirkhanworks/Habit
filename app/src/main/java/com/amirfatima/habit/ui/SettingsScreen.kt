@@ -54,6 +54,10 @@ import java.time.format.DateTimeFormatter
 fun SettingsScreen(store: AppStore, onBack: () -> Unit) {
     val p = LocalPalette.current
     var name by remember { mutableStateOf(store.myName) }
+    // If the name box is left empty, keep the name you had (the box no longer shows a half-deleted name).
+    val nameOnOpen = remember { store.myName }
+    androidx.compose.runtime.DisposableEffect(Unit) { onDispose { if (name.isBlank()) store.rename(nameOnOpen) } }
+    var notifBlocked by remember { mutableStateOf(false) }
     var pickTime by remember { mutableStateOf(false) }
     var confirmSwitch by remember { mutableStateOf(false) }
     var joinCode by remember { mutableStateOf("") }
@@ -62,7 +66,9 @@ fun SettingsScreen(store: AppStore, onBack: () -> Unit) {
     val context = LocalContext.current
     val notifPermission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
         store.setReminder(granted)
+        notifBlocked = !granted
     }
+    val notificationsOff = !androidx.core.app.NotificationManagerCompat.from(context).areNotificationsEnabled()
 
     Column(
         Modifier
@@ -139,7 +145,11 @@ fun SettingsScreen(store: AppStore, onBack: () -> Unit) {
                 }
             }
         }
-        Footnote("Only sent if you still have habits left that day.")
+        Footnote(
+            if (notifBlocked || (store.reminderOn && notificationsOff))
+                "Notifications are turned off for Famir Habits. Turn them on in your phone's Settings → Apps → Famir Habits → Notifications."
+            else "Only sent if you still have habits left that day.",
+        )
 
         SectionHeader("Sharing with ${store.partnerName}")
         if (!store.syncAvailable) {
@@ -206,8 +216,17 @@ fun SettingsScreen(store: AppStore, onBack: () -> Unit) {
                     )
                 }
             }
+            if (store.nameConflict) {
+                Spacer(Modifier.height(12.dp))
+                Card {
+                    Text(
+                        "This is ${store.myName}'s phone", fontSize = 17.sp, color = p.accent,
+                        modifier = Modifier.fillMaxWidth().clickable { store.useThisPhoneForMe() }.padding(16.dp),
+                    )
+                }
+            }
             Footnote(
-                if (store.nameConflict) "Another phone in this household is already set up as ${store.myName}. If that's a mistake, use \"Switch to ${store.partnerName}\" above on the right phone."
+                if (store.nameConflict) "Another phone is also set up as ${store.myName}. On the wrong phone, use \"Switch to ${store.partnerName}\" above. If this is the right phone (for example after a reinstall), tap \"This is ${store.myName}'s phone\". Ticks from both phones are kept."
                 else "Keep this code between the two of you. Anyone with it can see your habits.",
             )
             Spacer(Modifier.height(12.dp))

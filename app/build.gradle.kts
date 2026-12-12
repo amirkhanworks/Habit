@@ -30,8 +30,8 @@ android {
         applicationId = "com.amirfatima.habit"
         minSdk = 26
         targetSdk = 35
-        versionCode = 7
-        versionName = "0.7"
+        versionCode = 8
+        versionName = "0.8"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         buildConfigField("String", "FB_API_KEY", "\"$fbApiKey\"")
         buildConfigField("String", "FB_PROJECT_ID", "\"$fbProjectId\"")

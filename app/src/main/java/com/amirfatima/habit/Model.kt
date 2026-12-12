@@ -213,6 +213,27 @@ data class PersonData(
             }
     }
 
+    /**
+     * Combines this phone's record with another copy of the same person's record (used when this phone
+     * takes its name back). Keeps this phone's habits and name, adds the other copy's extra habits,
+     * and keeps every tick from both. Nothing is lost.
+     */
+    fun mergedWith(other: PersonData): PersonData {
+        val ids = habits.map { it.id }.toSet()
+        val names = habits.map { it.name.trim().lowercase() }.toSet()
+        val extra = other.habits.filter { it.id !in ids && it.name.trim().lowercase() !in names }
+        val d = done.toMutableMap()
+        other.done.forEach { (k, v) -> d[k] = d[k].orEmpty() + v }
+        val c = counts.toMutableMap()
+        other.counts.forEach { (k, v) ->
+            val day = c[k].orEmpty().toMutableMap()
+            v.forEach { (id, n) -> day[id] = maxOf(day[id] ?: 0, n) }
+            c[k] = day
+        }
+        val ns = (nudges + other.nudges).distinct().sortedBy { it.at }.takeLast(10)
+        return copy(habits = habits + extra, done = d, counts = c, nudges = ns, updatedAt = maxOf(updatedAt, other.updatedAt) + 1)
+    }
+
     /** What gets uploaded: the last ~13 months of ticks, so the cloud record stays small forever. */
     fun forUpload(today: LocalDate): PersonData {
         val cutoff = today.minusDays(400).toString()

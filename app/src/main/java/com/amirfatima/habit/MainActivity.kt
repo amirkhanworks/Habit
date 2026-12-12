@@ -33,7 +33,7 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
-        store = AppStore(applicationContext)
+        store = AppStore.get(applicationContext)
         setContent {
             HabitTheme {
                 var settings by rememberSaveable { mutableStateOf(false) }
@@ -82,5 +82,8 @@ class MainActivity : ComponentActivity() {
         super.onResume()
         store.refreshToday()
         store.syncNow()
+        // Some phones (Xiaomi, Oppo, Vivo...) drop alarms when the app is swiped away or after a restart
+        // without auto-start. Re-arming on every open keeps the daily reminder alive.
+        runCatching { Reminder.schedule(applicationContext) }
     }
 }

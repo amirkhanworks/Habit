@@ -10,9 +10,9 @@ import java.net.URLEncoder
 /** The cloud side of sharing. A fake one is used in tests so real data is never touched. */
 interface Remote {
     val enabled: Boolean
-    var household: String
-    fun push(key: String, data: PersonData)
-    fun pull(key: String): PersonData?
+    /** [code] is the sharing code, passed on every call so a sync never mixes up two households. */
+    fun push(code: String, key: String, data: PersonData)
+    fun pull(code: String, key: String): PersonData?
 }
 
 /**
@@ -31,14 +31,19 @@ class Sync(private val prefs: SharedPreferences) : Remote {
      */
     private fun http(method: String, url: String, body: String?, token: String?, form: Boolean = false): Pair<Int, String> {
         var last: IOException? = null
+        var busy: Pair<Int, String>? = null
         repeat(4) { attempt ->
             if (attempt > 0) Thread.sleep(600L * attempt)
             try {
-                return httpOnce(method, url, body, token, form)
+                val r = httpOnce(method, url, body, token, form)
+                // Firebase busy or briefly down: wait and try again.
+                if (r.first == 429 || r.first in 500..599) { busy = r; return@repeat }
+                return r
             } catch (e: IOException) {
                 last = e
             }
         }
+        busy?.let { return it }
         throw IOException("No connection to the sync server. Check your internet and try again.", last)
     }
 
@@ -98,26 +103,36 @@ class Sync(private val prefs: SharedPreferences) : Remote {
         return id
     }
 
-    /** The household code is a long random secret both phones share; it is part of the path. */
-    override var household: String = ""
-
-    private fun docUrl(key: String): String {
-        require(household.length >= 20) { "No sharing code yet" }
-        return "https://firestore.googleapis.com/v1/projects/$project/databases/(default)/documents/households/$household/people/$key"
+    /** Forgets the sign-in token so the next call gets a fresh one (after the server rejects it). */
+    private fun dropToken() {
+        prefs.edit().remove("fb_id").remove("fb_exp").apply()
     }
 
-    override fun push(key: String, data: PersonData) {
+    /** Runs a Firestore call; if the token was rejected (expired, revoked, wrong phone clock), signs in again once. */
+    private fun authed(method: String, url: String, body: String?): Pair<Int, String> {
+        val r = http(method, url, body, token())
+        if (r.first != 401) return r
+        dropToken()
+        return http(method, url, body, token())
+    }
+
+    private fun docUrl(code: String, key: String): String {
+        require(code.length >= 20) { "No sharing code yet" }
+        return "https://firestore.googleapis.com/v1/projects/$project/databases/(default)/documents/households/$code/people/$key"
+    }
+
+    override fun push(code: String, key: String, data: PersonData) {
         val body = JSONObject().put(
             "fields", JSONObject().put("data", JSONObject().put("stringValue", data.toJson().toString())),
         ).toString()
-        val (code, text) = http("PATCH", docUrl(key), body, token())
-        if (code !in 200..299) throw RuntimeException("Upload failed ($code): ${text.take(120)}")
+        val (status, text) = authed("PATCH", docUrl(code, key), body)
+        if (status !in 200..299) throw RuntimeException("Upload failed ($status): ${text.take(120)}")
     }
 
-    override fun pull(key: String): PersonData? {
-        val (code, text) = http("GET", docUrl(key), null, token())
-        if (code == 404) return null
-        if (code !in 200..299) throw RuntimeException("Download failed ($code): ${text.take(120)}")
+    override fun pull(code: String, key: String): PersonData? {
+        val (status, text) = authed("GET", docUrl(code, key), null)
+        if (status == 404) return null
+        if (status !in 200..299) throw RuntimeException("Download failed ($status): ${text.take(120)}")
         val s = JSONObject(text).optJSONObject("fields")?.optJSONObject("data")?.optString("stringValue") ?: return null
         return PersonData.fromJson(JSONObject(s))
     }

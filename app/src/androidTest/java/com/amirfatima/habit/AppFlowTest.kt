@@ -57,6 +57,7 @@ class AppFlowTest {
 
     @Before fun fresh() {
         ctx.getSharedPreferences(AppStore.PREFS, Context.MODE_PRIVATE).edit().clear().commit()
+        AppStore.resetShared()
         File(ctx.getExternalFilesDir(null), "qa").deleteRecursively()
         scenario = ActivityScenario.launch(MainActivity::class.java)
     }

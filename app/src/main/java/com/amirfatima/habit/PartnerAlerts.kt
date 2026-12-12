@@ -120,10 +120,9 @@ class PartnerWorker(ctx: Context, params: WorkerParameters) : CoroutineWorker(ct
         if (household.length < 20 || me == null) return@withContext Result.success()
         val sync = Sync(prefs)
         if (!sync.enabled) return@withContext Result.success()
-        sync.household = household
         val partnerKey = AppStore.PEOPLE.first { it.first != me }.first
         try {
-            val p = sync.pull(partnerKey) ?: return@withContext Result.success()
+            val p = sync.pull(household, partnerKey) ?: return@withContext Result.success()
             prefs.edit().putString("partner_data", p.toJson().toString()).apply()
             PartnerAlerts.check(applicationContext, p)
             Result.success()

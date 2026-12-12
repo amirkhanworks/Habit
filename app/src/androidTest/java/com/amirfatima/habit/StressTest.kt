@@ -22,19 +22,21 @@ class FakeCloud {
     val docs = ConcurrentHashMap<String, String>()
     @Volatile var offline = false
     val pushes = AtomicInteger()
+    /** Raise to make syncs slow, to test changes made while a sync is still running. */
+    @Volatile var latencyMs = 30L
 
     inner class Phone : Remote {
         override val enabled = true
-        override var household = ""
-        override fun push(key: String, data: PersonData) {
+        override fun push(code: String, key: String, data: PersonData) {
             if (offline) throw IOException("offline")
-            Thread.sleep(30) // a little network latency
+            Thread.sleep(latencyMs) // a little network latency
             pushes.incrementAndGet()
-            docs["$household/$key"] = data.toJson().toString()
+            docs["$code/$key"] = data.toJson().toString()
         }
-        override fun pull(key: String): PersonData? {
+        override fun pull(code: String, key: String): PersonData? {
             if (offline) throw IOException("offline")
-            return docs["$household/$key"]?.let { PersonData.fromJson(org.json.JSONObject(it)) }
+            Thread.sleep(latencyMs / 3)
+            return docs["$code/$key"]?.let { PersonData.fromJson(org.json.JSONObject(it)) }
         }
     }
 
@@ -302,5 +304,179 @@ class StressTest {
         assertTrue(up.done.size in 400..401)
         assertNotNull(up.done[today.toString()])
         assertTrue(up.toJson().toString().length < 50_000)
+    }
+
+    // ---------- v0.8 stress QA ----------
+
+    /** Two phones joined to the same code, each with some ticks synced. */
+    private fun pair(cloud: FakeCloud, a: String, f: String): Triple<AppStore, AppStore, String> {
+        val amir = phone(cloud, a)
+        val fatima = phone(cloud, f)
+        main { amir.chooseIdentity("amir"); fatima.chooseIdentity("fatima") }
+        var code = ""
+        main { code = amir.createHousehold() }
+        main { assertTrue(fatima.joinHousehold(code)) }
+        main { amir.toggle(amir.my.habits[0].id, today); fatima.toggle(fatima.my.habits[1].id, today) }
+        idle(amir); idle(fatima)
+        main { amir.syncNow(); fatima.syncNow() }
+        idle(amir); idle(fatima)
+        return Triple(amir, fatima, code)
+    }
+
+    @Test fun tappingDuringASlowUploadNeverShowsAnError() {
+        val cloud = FakeCloud()
+        val a = phone(cloud, "t_slow")
+        main { a.chooseIdentity("amir"); a.createHousehold() }
+        idle(a)
+        cloud.latencyMs = 400
+        val ids = a.my.habits.filterNot { it.isCount }.map { it.id }
+        val statuses = mutableSetOf<String>()
+        // Keep tapping while uploads are in flight, for ~4 seconds.
+        repeat(40) { i ->
+            main { a.toggle(ids[i % ids.size], today); statuses += a.syncStatus }
+            Thread.sleep(100)
+        }
+        cloud.latencyMs = 30
+        idle(a)
+        waitFor("cloud matches phone") { cloud.doc(a.household, "amir")?.done == a.my.done }
+        assertFalse("false error shown: $statuses", statuses.any { it.startsWith("Couldn't") })
+        assertTrue(a.syncStatus, a.syncStatus.startsWith("Synced"))
+    }
+
+    @Test fun switchingNameMidSyncNeverUploadsUnderTheOldName() {
+        val cloud = FakeCloud()
+        val (amir, _, code) = pair(cloud, "t_ma", "t_mf")
+        val fatimasCloud = cloud.doc(code, "fatima")
+        cloud.latencyMs = 600
+        main { amir.toggle(amir.my.habits[2].id, today) }
+        waitFor("upload started") { amir.syncing }
+        main { amir.switchIdentity() } // wrong button, mid-upload
+        cloud.latencyMs = 30
+        idle(amir); Thread.sleep(800); idle(amir)
+        assertEquals("Amir", cloud.doc(code, "amir")?.name)
+        assertEquals(fatimasCloud, cloud.doc(code, "fatima"))
+        assertTrue(amir.nameConflict)
+    }
+
+    @Test fun stoppingSharingMidSyncStaysStopped() {
+        val cloud = FakeCloud()
+        val (amir, _, _) = pair(cloud, "t_la", "t_lf")
+        cloud.latencyMs = 600
+        main { amir.syncNow() }
+        waitFor("sync started") { amir.syncing }
+        main { amir.leaveHousehold() }
+        cloud.latencyMs = 30
+        Thread.sleep(1500); idle(amir)
+        assertNull("partner came back after leaving", amir.partner)
+        assertEquals("Not set up yet", amir.syncStatus)
+        assertFalse(amir.syncEnabled)
+    }
+
+    @Test fun joiningAnotherCodeMidSyncDoesNotMixHouseholds() {
+        val cloud = FakeCloud()
+        val (amir, _, oldCode) = pair(cloud, "t_ja", "t_jf")
+        cloud.latencyMs = 600
+        main { amir.syncNow() }
+        waitFor("sync started") { amir.syncing }
+        var newCode = ""
+        main { amir.leaveHousehold(); newCode = amir.createHousehold() }
+        cloud.latencyMs = 30
+        Thread.sleep(1500); idle(amir)
+        assertNull("old household's partner shown in the new one", amir.partner)
+        assertNotNull(cloud.doc(newCode, "amir"))
+        assertNotNull(cloud.doc(oldCode, "fatima"))
+    }
+
+    @Test fun thisIsMyPhoneResolvesANameConflictWithoutLosingTicks() {
+        val cloud = FakeCloud()
+        val old = phone(cloud, "t_to")
+        main { old.chooseIdentity("amir") }
+        var code = ""
+        main { code = old.createHousehold() }
+        val h0 = old.my.habits[0]; val h1 = old.my.habits[1]
+        main { old.toggle(h0.id, today) }
+        idle(old)
+        val other = phone(cloud, "t_tn")
+        main { other.chooseIdentity("amir"); assertTrue(other.joinHousehold(code)) }
+        waitFor("other restored") { other.my.isDone(h0.id, today) }
+        idle(other)
+        main { other.toggle(h1.id, today.minusDays(1)) } // a tick only the other phone has
+        idle(other)
+        main { old.toggle(old.my.habits[2].id, today) }
+        idle(old)
+        assertTrue(old.nameConflict)
+        main { old.useThisPhoneForMe() }
+        waitFor("conflict cleared") { !old.nameConflict && !old.syncing }
+        val c = cloud.doc(code, "amir")!!
+        assertTrue("old phone's tick kept", c.isDone(old.my.habits[2].id, today))
+        assertTrue("other phone's tick kept", c.isDone(h1.id, today.minusDays(1)))
+        assertEquals("no duplicate habits", old.my.habits.map { it.name }.distinct().size, old.my.habits.size)
+        // Now the other phone is the one warned, and it can switch.
+        main { other.toggle(h0.id, today.minusDays(2)) }
+        idle(other)
+        assertTrue(other.nameConflict)
+    }
+
+    @Test fun phoneClockGoingBackNeverUndoesATick() {
+        val cloud = FakeCloud()
+        val a = phone(cloud, "t_clock")
+        main { a.chooseIdentity("amir"); a.createHousehold() }
+        idle(a)
+        // The clock was an hour ahead when the last upload happened, then got corrected.
+        val prefs = ctx.getSharedPreferences("t_clock", Context.MODE_PRIVATE)
+        val ahead = a.my.copy(updatedAt = System.currentTimeMillis() + 3_600_000)
+        main { a.close() }
+        prefs.edit().putString("my_data", ahead.toJson().toString()).commit()
+        val b = reopen(cloud, "t_clock")
+        main { b.syncNow() }; idle(b)
+        // Tick while offline, then come back online: the "newer-looking" cloud copy must not win.
+        cloud.offline = true
+        val h = b.my.habits[3]
+        main { b.toggle(h.id, today) }
+        idle(b)
+        cloud.offline = false
+        main { b.syncNow() }; idle(b)
+        assertTrue("tick undone by the older cloud copy", b.my.isDone(h.id, today))
+        assertTrue(cloud.doc(b.household, "amir")!!.isDone(h.id, today))
+    }
+
+    @Test fun rotatingKeepsOneStore() {
+        AppStore.resetShared()
+        val one = AppStore.get(ctx)
+        val two = AppStore.get(ctx)
+        assertTrue(one === two)
+        AppStore.resetShared()
+    }
+
+    @Test fun hammerTwoPhonesForAMinuteWorthOfTaps() {
+        val cloud = FakeCloud()
+        val (amir, fatima, code) = pair(cloud, "t_ha", "t_hf")
+        val rnd = java.util.Random(42)
+        repeat(200) {
+            val who = if (rnd.nextBoolean()) amir else fatima
+            main {
+                val hs = who.my.habits
+                val h = hs[rnd.nextInt(hs.size)]
+                val d = today.minusDays(rnd.nextInt(7).toLong())
+                when (rnd.nextInt(10)) {
+                    0 -> who.syncNow()
+                    1 -> who.addCount(hs.first { it.isCount }.id, d, if (rnd.nextBoolean()) 1 else -1)
+                    2 -> who.sendNudge(if (rnd.nextBoolean()) "nudge" else "cheer")
+                    else -> if (h.isCount) who.addCount(h.id, d, 1) else who.toggle(h.id, d)
+                }
+            }
+            if (rnd.nextInt(5) == 0) Thread.sleep(40)
+        }
+        idle(amir); idle(fatima)
+        main { amir.syncNow(); fatima.syncNow() }
+        idle(amir); idle(fatima)
+        main { amir.syncNow(); fatima.syncNow() }
+        waitFor("both clouds match both phones") {
+            cloud.doc(code, "amir")?.done == amir.my.done && cloud.doc(code, "fatima")?.done == fatima.my.done &&
+                amir.partner?.done == fatima.my.done && fatima.partner?.done == amir.my.done
+        }
+        assertFalse(amir.nameConflict || fatima.nameConflict)
+        assertTrue(amir.syncStatus, amir.syncStatus.startsWith("Synced"))
+        assertTrue(fatima.syncStatus, fatima.syncStatus.startsWith("Synced"))
     }
 }

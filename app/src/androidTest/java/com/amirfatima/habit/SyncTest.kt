@@ -26,6 +26,7 @@ class SyncTest {
         assumeTrue(BuildConfig.FB_API_KEY.isNotEmpty())
         val ctx = InstrumentationRegistry.getInstrumentation().targetContext
         ctx.getSharedPreferences(AppStore.PREFS, Context.MODE_PRIVATE).edit().clear().commit()
+        AppStore.resetShared()
         ActivityScenario.launch(MainActivity::class.java).use {
             rule.onNodeWithText("Amir").performClick()
             rule.onNodeWithContentDescription("Settings").performClick()

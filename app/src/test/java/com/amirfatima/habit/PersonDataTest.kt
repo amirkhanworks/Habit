@@ -145,4 +145,22 @@ class PersonDataTest {
         assertEquals(0, p.streak("g", today))
         assertEquals(0, p.streak("missing", today))
     }
+
+    @Test fun mergeKeepsEveryTickAndNoDuplicateHabits() {
+        val d = java.time.LocalDate.of(2027, 2, 10)
+        val a = Habit("a", "Pray", "🕌", 0); val b = Habit("b", "Read", "📖", 1)
+        val b2 = Habit("zz", "read ", "📖", 1) // same habit made on another phone
+        val c = Habit("c", "Walk", "🚶", 2)
+        val water = Habit("w", "Water", "💧", 2, target = 8)
+        val mine = PersonData("Amir", listOf(a, b, water), emptyMap(), 10).toggled("a", d).withCount(water, d, 3)
+        val other = PersonData("Amir", listOf(a, b2, c, water), emptyMap(), 20)
+            .toggled("c", d.minusDays(1)).toggled("a", d.minusDays(2)).withCount(water, d, 5).withNudge("cheer", 5)
+        val m = mine.mergedWith(other)
+        assertEquals(listOf("a", "b", "w", "c"), m.habits.map { it.id })
+        assertTrue(m.isDone("a", d)); assertTrue(m.isDone("a", d.minusDays(2))); assertTrue(m.isDone("c", d.minusDays(1)))
+        assertEquals(5, m.count(water, d))
+        assertEquals(1, m.nudges.size)
+        assertTrue(m.updatedAt > maxOf(mine.updatedAt, other.updatedAt))
+        assertEquals("Amir", m.name)
+    }
 }

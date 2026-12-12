@@ -67,7 +67,7 @@ class AppFlowTest {
         rule.onNodeWithText("Fatima").performClick()
 
         // Today with starter habits
-        rule.onNodeWithText("Today").assertIsDisplayed()
+        rule.onAllNodesWithText("Today").onFirst().assertIsDisplayed()
         rule.onNodeWithText("0 of 6 done").assertIsDisplayed()
         screenshot("today-empty")
 
@@ -125,6 +125,30 @@ class AppFlowTest {
         rule.onNode(hasText("Sharing isn't switched on yet") or hasText("Connect with Amir")).assertIsDisplayed()
         screenshot("partner-tab")
         rule.onNodeWithText("Fatima").performClick()
+
+        // Progress tab: week and month dashboards
+        rule.onNodeWithText("Progress").performClick()
+        rule.onNodeWithText("This week").assertIsDisplayed()
+        rule.onNodeWithText("Habits").performScrollTo().assertIsDisplayed()
+        screenshot("progress-week")
+        rule.onNodeWithContentDescription("Previous").performClick()
+        rule.onNodeWithText("Last week").assertIsDisplayed()
+        rule.onNodeWithContentDescription("Next").performClick()
+        rule.onNodeWithText("Month").performClick()
+        rule.onNodeWithContentDescription("Day 1").assertIsDisplayed()
+        screenshot("progress-month")
+        rule.onNodeWithText("Amir").performClick()
+        screenshot("progress-partner")
+        rule.onNodeWithText("Fatima").performClick()
+        // Tapping a day in the calendar opens it on Today for ticking
+        rule.onNodeWithContentDescription("Day 1").performClick()
+        rule.waitForIdle()
+        if (LocalDate.now().dayOfMonth != 1) {
+            rule.onNodeWithText("Back to Today").assertIsDisplayed()
+            screenshot("opened-past-day")
+            rule.onNodeWithText("Back to Today").performClick()
+        }
+        rule.onNodeWithText("0 of 6 done").assertIsDisplayed()
 
         // Settings: rename, reminder
         rule.onNodeWithContentDescription("Settings").performClick()

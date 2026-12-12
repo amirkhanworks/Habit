@@ -11,7 +11,6 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
@@ -51,19 +50,22 @@ import java.time.format.DateTimeFormatter
 import java.util.Locale
 
 @Composable
-fun TodayScreen(store: AppStore, onSettings: () -> Unit) {
+fun TodayScreen(
+    store: AppStore,
+    tab: Int, // 0 = me, 1 = partner
+    onTab: (Int) -> Unit,
+    selectedDate: LocalDate,
+    onDate: (LocalDate) -> Unit,
+    onSettings: () -> Unit,
+) {
     val p = LocalPalette.current
     val today = store.today
-    var date by rememberSaveable { mutableStateOf(today.toString()) }
     var lastToday by rememberSaveable { mutableStateOf(today.toString()) }
     LaunchedEffect(today) {
-        // After midnight: follow "today" if it was selected, and keep the selection inside the visible week.
-        val sel = LocalDate.parse(date)
-        if (date == lastToday || sel.isAfter(today) || sel.isBefore(today.minusDays(6))) date = today.toString()
+        // After midnight: follow "today" if it was selected, and never point at a future day.
+        if (selectedDate.toString() == lastToday || selectedDate.isAfter(today)) onDate(today)
         lastToday = today.toString()
     }
-    val selectedDate = LocalDate.parse(date)
-    var tab by rememberSaveable { mutableStateOf(0) } // 0 = me, 1 = partner
     var editing by remember { mutableStateOf<Habit?>(null) }
     var adding by remember { mutableStateOf(false) }
     var detail by remember { mutableStateOf<Habit?>(null) }
@@ -87,8 +89,7 @@ fun TodayScreen(store: AppStore, onSettings: () -> Unit) {
         Modifier
             .fillMaxSize()
             .background(p.bg)
-            .statusBarsPadding()
-            .navigationBarsPadding(),
+            .statusBarsPadding(),
         contentPadding = PaddingValues(start = 16.dp, end = 16.dp, bottom = 40.dp),
     ) {
         item {
@@ -113,13 +114,19 @@ fun TodayScreen(store: AppStore, onSettings: () -> Unit) {
                 },
                 fontSize = 34.sp, fontWeight = FontWeight.Bold, color = p.label,
             )
+            if (selectedDate != today) {
+                Text(
+                    "Back to Today", color = p.accent, fontSize = 15.sp,
+                    modifier = Modifier.clickable { onDate(today) }.padding(vertical = 4.dp),
+                )
+            }
             Spacer(Modifier.height(16.dp))
-            Segmented(listOf(store.myName, store.partnerName), tab, { tab = it })
+            Segmented(listOf(store.myName, store.partnerName), tab, onTab)
             Spacer(Modifier.height(16.dp))
         }
 
         item {
-            WeekStrip(today, selectedDate, data) { date = it.toString() }
+            WeekStrip(today, selectedDate, data, onDate)
             Spacer(Modifier.height(16.dp))
         }
 
@@ -184,9 +191,11 @@ fun TodayScreen(store: AppStore, onSettings: () -> Unit) {
 @Composable
 private fun WeekStrip(today: LocalDate, selected: LocalDate, data: PersonData?, onSelect: (LocalDate) -> Unit) {
     val p = LocalPalette.current
+    // Normally the last 7 days; for an older day picked from the calendar, the 7 days around it.
+    val end = if (selected.isBefore(today.minusDays(6))) minOf(selected.plusDays(3), today) else today
     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
         for (i in 6 downTo 0) {
-            val d = today.minusDays(i.toLong())
+            val d = end.minusDays(i.toLong())
             val sel = d == selected
             val total = data?.habits?.size ?: 0
             val prog = if (total == 0) 0f else data!!.doneCount(d).toFloat() / total

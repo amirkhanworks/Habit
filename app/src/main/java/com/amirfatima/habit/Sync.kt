@@ -2,6 +2,7 @@ package com.amirfatima.habit
 
 import android.content.SharedPreferences
 import org.json.JSONObject
+import java.io.IOException
 import java.net.HttpURLConnection
 import java.net.URL
 import java.net.URLEncoder
@@ -15,21 +16,47 @@ class Sync(private val prefs: SharedPreferences) {
     private val project = BuildConfig.FB_PROJECT_ID
     val enabled get() = apiKey.isNotEmpty() && project.isNotEmpty()
 
+    /**
+     * One request, retried on network errors. Android's built-in HTTP stack can reuse a pooled
+     * keep-alive connection the server (or a phone network/VPN) has already closed, which fails with
+     * "unexpected end of stream". We ask for a fresh connection each time and retry a few times.
+     */
     private fun http(method: String, url: String, body: String?, token: String?, form: Boolean = false): Pair<Int, String> {
-        val c = URL(url).openConnection() as HttpURLConnection
-        c.requestMethod = method
-        c.connectTimeout = 15000
-        c.readTimeout = 15000
-        if (token != null) c.setRequestProperty("Authorization", "Bearer $token")
-        if (body != null) {
-            c.doOutput = true
-            c.setRequestProperty("Content-Type", if (form) "application/x-www-form-urlencoded" else "application/json")
-            c.outputStream.use { it.write(body.toByteArray()) }
+        var last: IOException? = null
+        repeat(4) { attempt ->
+            if (attempt > 0) Thread.sleep(600L * attempt)
+            try {
+                return httpOnce(method, url, body, token, form)
+            } catch (e: IOException) {
+                last = e
+            }
         }
-        val code = c.responseCode
-        val text = (if (code in 200..299) c.inputStream else c.errorStream)?.bufferedReader()?.use { it.readText() } ?: ""
-        c.disconnect()
-        return code to text
+        throw IOException("No connection to the sync server. Check your internet and try again.", last)
+    }
+
+    private fun httpOnce(method: String, url: String, body: String?, token: String?, form: Boolean): Pair<Int, String> {
+        val c = URL(url).openConnection() as HttpURLConnection
+        try {
+            c.requestMethod = method
+            c.connectTimeout = 20000
+            c.readTimeout = 20000
+            c.useCaches = false
+            c.setRequestProperty("Connection", "close")
+            c.setRequestProperty("Accept", "application/json")
+            if (token != null) c.setRequestProperty("Authorization", "Bearer $token")
+            if (body != null) {
+                val bytes = body.toByteArray(Charsets.UTF_8)
+                c.doOutput = true
+                c.setFixedLengthStreamingMode(bytes.size)
+                c.setRequestProperty("Content-Type", if (form) "application/x-www-form-urlencoded" else "application/json; charset=utf-8")
+                c.outputStream.use { it.write(bytes) }
+            }
+            val code = c.responseCode
+            val text = (if (code in 200..299) c.inputStream else c.errorStream)?.bufferedReader()?.use { it.readText() } ?: ""
+            return code to text
+        } finally {
+            c.disconnect()
+        }
     }
 
     private fun token(): String {

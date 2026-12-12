@@ -142,7 +142,8 @@ class StressTest {
         cloud.offline = false
         main { b.syncNow() }
         waitFor("upload after reconnect") { cloud.doc(b.household, "amir")?.isDone(h.id, today) == true }
-        assertTrue(b.syncStatus, b.syncStatus.startsWith("Synced"))
+        // The status updates once the whole sync (upload, then the partner's download) has finished.
+        waitFor("status shows synced") { b.syncStatus.startsWith("Synced") }
     }
 
     @Test fun twoPartnersSeeEachOther() {

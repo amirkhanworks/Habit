@@ -125,6 +125,36 @@ fun CheckCircle(done: Boolean, color: Color, enabled: Boolean, label: String, on
     }
 }
 
+/** Tap-to-add button for count habits: a ring that fills toward the goal, then turns into a tick. */
+@Composable
+fun CountCircle(count: Int, target: Int, color: Color, enabled: Boolean, label: String, onClick: () -> Unit) {
+    val p = LocalPalette.current
+    val done = count >= target
+    Box(
+        Modifier
+            .size(44.dp)
+            .clickable(
+                enabled = enabled,
+                interactionSource = remember { MutableInteractionSource() },
+                indication = null,
+                onClick = onClick,
+            )
+            .semantics { contentDescription = "$label, $count of $target" },
+        contentAlignment = Alignment.Center,
+    ) {
+        if (done) {
+            Box(
+                Modifier.size(30.dp).clip(CircleShape).background(color),
+                contentAlignment = Alignment.Center,
+            ) { Icon(Icons.Rounded.Check, null, tint = Color.White, modifier = Modifier.size(20.dp)) }
+        } else {
+            ProgressRing(count.toFloat() / target, color, 32.dp, 3.dp)
+            Text(if (count == 0) "+" else "$count", fontSize = if (count == 0) 18.sp else 13.sp,
+                fontWeight = FontWeight.SemiBold, color = if (count == 0) p.ring else p.label)
+        }
+    }
+}
+
 @Composable
 fun EmojiBadge(emoji: String, color: Color, size: Dp = 40.dp) {
     Box(

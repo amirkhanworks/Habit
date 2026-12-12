@@ -30,20 +30,35 @@ android {
         applicationId = "com.amirfatima.habit"
         minSdk = 26
         targetSdk = 35
-        versionCode = 5
-        versionName = "0.5"
+        versionCode = 6
+        versionName = "0.6"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         buildConfigField("String", "FB_API_KEY", "\"$fbApiKey\"")
         buildConfigField("String", "FB_PROJECT_ID", "\"$fbProjectId\"")
     }
+    // Fixed key from CI (see build-apk.yml), so each new APK installs over the old one.
+    val famirKey = file("famir.jks")
+    val famirPass = System.getenv("FAMIR_KEY_PASS") ?: ""
+    signingConfigs {
+        if (famirKey.exists() && famirPass.isNotEmpty()) {
+            create("famir") {
+                storeFile = famirKey
+                storePassword = famirPass
+                keyAlias = "famir"
+                keyPassword = famirPass
+            }
+        }
+    }
     buildTypes {
         release { isMinifyEnabled = false }
+        debug { signingConfigs.findByName("famir")?.let { signingConfig = it } }
     }
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17
         targetCompatibility = JavaVersion.VERSION_17
     }
     kotlinOptions { jvmTarget = "17" }
+    testOptions { unitTests.isReturnDefaultValues = true }
     buildFeatures {
         compose = true
         buildConfig = true
@@ -56,6 +71,7 @@ dependencies {
     implementation("androidx.core:core-ktx:1.15.0")
     implementation("androidx.activity:activity-compose:1.9.3")
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.9.0")
+    implementation("androidx.work:work-runtime-ktx:2.10.0")
     implementation("androidx.compose.ui:ui")
     implementation("androidx.compose.foundation:foundation")
     implementation("androidx.compose.material3:material3")

@@ -1,6 +1,12 @@
 package com.amirfatima.habit
 
+import android.Manifest
+import android.content.pm.PackageManager
+import android.os.Build
 import android.os.Bundle
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.runtime.LaunchedEffect
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
@@ -38,6 +44,17 @@ class MainActivity : ComponentActivity() {
                         SettingsScreen(store) { settings = false }
                     }
                     else -> {
+                        // Nudges and cheers arrive as notifications, so ask once when sharing is on.
+                        val ask = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) {}
+                        LaunchedEffect(store.syncEnabled) {
+                            val prefs = getSharedPreferences(AppStore.PREFS, MODE_PRIVATE)
+                            if (store.syncEnabled && Build.VERSION.SDK_INT >= 33 && !prefs.getBoolean("asked_notif", false) &&
+                                checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
+                            ) {
+                                prefs.edit().putBoolean("asked_notif", true).apply()
+                                ask.launch(Manifest.permission.POST_NOTIFICATIONS)
+                            }
+                        }
                         var screen by rememberSaveable { mutableStateOf(0) } // 0 = Today, 1 = Progress
                         var person by rememberSaveable { mutableStateOf(0) } // 0 = me, 1 = partner
                         var date by rememberSaveable { mutableStateOf(store.today.toString()) }

@@ -17,16 +17,63 @@ val HabitEmojis = listOf(
     "🎯", "🌱", "☕", "🙏",
 )
 
-data class Habit(val id: String, val name: String, val emoji: String, val color: Int) {
-    fun toJson() = JSONObject().put("id", id).put("name", name).put("emoji", emoji).put("color", color)
+/**
+ * A habit. [days] are ISO weekdays (1 = Monday ... 7 = Sunday) it is due on; empty means every day.
+ * [target] above 1 makes it a count habit, like 8 glasses of water, with [unit] as the label.
+ */
+data class Habit(
+    val id: String,
+    val name: String,
+    val emoji: String,
+    val color: Int,
+    val days: Set<Int> = emptySet(),
+    val target: Int = 1,
+    val unit: String = "",
+) {
+    val everyDay get() = days.isEmpty() || days.size == 7
+    val isCount get() = target > 1
+
+    fun dueOn(date: LocalDate) = everyDay || date.dayOfWeek.value in days
+
+    /** "Every day", "Weekdays", "Weekends" or "Mon, Wed, Fri". */
+    fun scheduleText(): String = when {
+        everyDay -> "Every day"
+        days == setOf(1, 2, 3, 4, 5) -> "Weekdays"
+        days == setOf(6, 7) -> "Weekends"
+        else -> days.sorted().joinToString(", ") { DAY_SHORT[it - 1] }
+    }
+
+    fun toJson(): JSONObject = JSONObject().put("id", id).put("name", name).put("emoji", emoji).put("color", color)
+        .apply {
+            if (!everyDay) put("days", JSONArray(days.sorted()))
+            if (target > 1) { put("target", target); put("unit", unit) }
+        }
 
     companion object {
-        fun new(name: String, emoji: String, color: Int) =
-            Habit(UUID.randomUUID().toString().take(8), name, emoji, color)
+        val DAY_SHORT = listOf("Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun")
 
-        fun fromJson(o: JSONObject) = Habit(
-            o.getString("id"), o.getString("name"), o.optString("emoji", "🎯"), o.optInt("color", 0),
-        )
+        fun new(name: String, emoji: String, color: Int, days: Set<Int> = emptySet(), target: Int = 1, unit: String = "") =
+            Habit(UUID.randomUUID().toString().take(8), name, emoji, color, days, target, unit)
+
+        fun fromJson(o: JSONObject): Habit {
+            val d = o.optJSONArray("days")
+            val days = if (d == null) emptySet() else (0 until d.length()).map { d.getInt(it) }.filter { it in 1..7 }.toSet()
+            return Habit(
+                o.getString("id"), o.getString("name"), o.optString("emoji", "🎯"), o.optInt("color", 0),
+                if (days.size == 7) emptySet() else days,
+                o.optInt("target", 1).coerceIn(1, 999),
+                o.optString("unit", ""),
+            )
+        }
+    }
+}
+
+/** A nudge ("nudge") or a cheer ("cheer") sent to the partner. */
+data class Nudge(val at: Long, val kind: String) {
+    fun toJson(): JSONObject = JSONObject().put("at", at).put("kind", kind)
+
+    companion object {
+        fun fromJson(o: JSONObject) = Nudge(o.optLong("at", 0), o.optString("kind", "nudge"))
     }
 }
 
@@ -38,40 +85,92 @@ data class PersonData(
     val updatedAt: Long,
     /** Random id of the phone that owns this record, to catch two phones using the same name. */
     val device: String = "",
+    /** Count habits: date -> habit id -> number done that day. */
+    val counts: Map<String, Map<String, Int>> = emptyMap(),
+    /** Nudges and cheers this person sent to their partner, newest last. */
+    val nudges: List<Nudge> = emptyList(),
 ) {
     fun isDone(habitId: String, date: LocalDate) = done[date.toString()]?.contains(habitId) == true
 
-    fun doneCount(date: LocalDate) = habits.count { isDone(it.id, date) }
+    /** Habits due on this day (schedules respected). */
+    fun habitsOn(date: LocalDate) = habits.filter { it.dueOn(date) }
 
-    /** Consecutive days ending today (or yesterday, if today isn't ticked yet). */
+    fun totalOn(date: LocalDate) = habits.count { it.dueOn(date) }
+
+    fun doneCount(date: LocalDate) = habits.count { it.dueOn(date) && isDone(it.id, date) }
+
+    fun ratio(date: LocalDate): Float = totalOn(date).let { if (it == 0) 0f else doneCount(date).toFloat() / it }
+
+    /** How far a count habit got on a day (a ticked plain habit counts as its target). */
+    fun count(h: Habit, date: LocalDate): Int =
+        counts[date.toString()]?.get(h.id) ?: if (isDone(h.id, date)) h.target else 0
+
+    /**
+     * Consecutive due days that were done, ending today (or the last due day, if today isn't done yet).
+     * Days a habit isn't scheduled on are skipped, so they never break a streak.
+     */
     fun streak(habitId: String, today: LocalDate): Int {
-        var d = if (isDone(habitId, today)) today else today.minusDays(1)
+        val h = habits.firstOrNull { it.id == habitId } ?: Habit(habitId, "", "", 0)
+        var d = today
+        if (!h.dueOn(d) || !isDone(habitId, d)) d = d.minusDays(1)
         var n = 0
-        while (isDone(habitId, d)) { n++; d = d.minusDays(1) }
+        var guard = 0
+        while (guard++ < 800) {
+            if (h.dueOn(d)) { if (isDone(habitId, d)) n++ else break }
+            d = d.minusDays(1)
+        }
         return n
     }
 
     fun bestStreak(habitId: String): Int {
+        val h = habits.firstOrNull { it.id == habitId } ?: Habit(habitId, "", "", 0)
         val dates = done.filterValues { habitId in it }.keys
             .mapNotNull { runCatching { LocalDate.parse(it) }.getOrNull() }
             .sorted()
-        var best = 0; var cur = 0; var prev: LocalDate? = null
-        for (d in dates) {
-            cur = if (prev != null && prev.plusDays(1) == d) cur + 1 else 1
-            if (cur > best) best = cur
-            prev = d
+        if (dates.isEmpty()) return 0
+        var best = 0; var cur = 0
+        var d = dates.first()
+        val last = dates.last()
+        while (!d.isAfter(last)) {
+            if (h.dueOn(d) || isDone(habitId, d)) {
+                cur = if (isDone(habitId, d)) cur + 1 else 0
+                if (cur > best) best = cur
+            }
+            d = d.plusDays(1)
         }
         return best
     }
 
-    fun toggled(habitId: String, date: LocalDate): PersonData {
-        val key = date.toString()
+    private fun withDone(habitId: String, key: String, on: Boolean): Map<String, Set<String>> {
         val set = done[key].orEmpty()
-        val next = if (habitId in set) set - habitId else set + habitId
+        val next = if (on) set + habitId else set - habitId
         val map = done.toMutableMap()
         if (next.isEmpty()) map.remove(key) else map[key] = next
-        return copy(done = map, updatedAt = System.currentTimeMillis())
+        return map
     }
+
+    fun toggled(habitId: String, date: LocalDate): PersonData {
+        val key = date.toString()
+        val on = !isDone(habitId, date)
+        val c = counts.toMutableMap()
+        c[key]?.let { day -> (day - habitId).let { if (it.isEmpty()) c.remove(key) else c[key] = it } }
+        return copy(done = withDone(habitId, key, on), counts = c, updatedAt = System.currentTimeMillis())
+    }
+
+    /** Sets a count habit's number for a day; it counts as done once it reaches the target. */
+    fun withCount(h: Habit, date: LocalDate, value: Int): PersonData {
+        val key = date.toString()
+        val v = value.coerceIn(0, 999)
+        val c = counts.toMutableMap()
+        val day = c[key].orEmpty().toMutableMap()
+        if (v == 0) day.remove(h.id) else day[h.id] = v
+        if (day.isEmpty()) c.remove(key) else c[key] = day
+        return copy(done = withDone(h.id, key, v >= h.target), counts = c, updatedAt = System.currentTimeMillis())
+    }
+
+    /** Adds a nudge or cheer, keeping only the latest few. */
+    fun withNudge(kind: String, at: Long = System.currentTimeMillis()) =
+        copy(nudges = (nudges + Nudge(at, kind)).takeLast(10), updatedAt = at)
 
     fun toJson(): JSONObject {
         val d = JSONObject()
@@ -82,12 +181,20 @@ data class PersonData(
             .put("done", d)
             .put("updatedAt", updatedAt)
             .put("device", device)
+            .apply {
+                if (counts.isNotEmpty()) {
+                    val c = JSONObject()
+                    counts.forEach { (k, v) -> c.put(k, JSONObject(v as Map<*, *>)) }
+                    put("counts", c)
+                }
+                if (nudges.isNotEmpty()) put("nudges", JSONArray(nudges.map { it.toJson() }))
+            }
     }
 
     /** What gets uploaded: the last ~13 months of ticks, so the cloud record stays small forever. */
     fun forUpload(today: LocalDate): PersonData {
         val cutoff = today.minusDays(400).toString()
-        return copy(done = done.filterKeys { it >= cutoff })
+        return copy(done = done.filterKeys { it >= cutoff }, counts = counts.filterKeys { it >= cutoff })
     }
 
     companion object {
@@ -99,12 +206,23 @@ data class PersonData(
                 val arr = d.getJSONArray(k)
                 done[k] = (0 until arr.length()).map { arr.getString(it) }.toSet()
             }
+            val counts = mutableMapOf<String, Map<String, Int>>()
+            o.optJSONObject("counts")?.let { c ->
+                c.keys().forEach { k ->
+                    val day = c.optJSONObject(k) ?: return@forEach
+                    counts[k] = day.keys().asSequence().associateWith { day.optInt(it, 0) }.filterValues { it > 0 }
+                }
+            }
+            val ns = o.optJSONArray("nudges")
+            val nudges = if (ns == null) emptyList() else (0 until ns.length()).mapNotNull { ns.optJSONObject(it)?.let(Nudge::fromJson) }
             return PersonData(
                 o.optString("name", ""),
                 (0 until hs.length()).map { Habit.fromJson(hs.getJSONObject(it)) },
                 done,
                 o.optLong("updatedAt", 0),
                 o.optString("device", ""),
+                counts,
+                nudges,
             )
         }
 
@@ -114,7 +232,7 @@ data class PersonData(
                 Habit.new("Pray 5 times", "🕌", 0),
                 Habit.new("Read Quran", "📖", 1),
                 Habit.new("Exercise", "🏃", 7),
-                Habit.new("Drink 8 glasses of water", "💧", 2),
+                Habit.new("Drink water", "💧", 2, target = 8, unit = "glasses"),
                 Habit.new("Read 10 pages", "📚", 4),
                 Habit.new("Sleep by 11 pm", "🌙", 3),
             ),

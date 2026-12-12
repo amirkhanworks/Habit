@@ -59,7 +59,6 @@ private fun countedDays(start: LocalDate, end: LocalDate, today: LocalDate): Lis
     return generateSequence(start) { it.plusDays(1) }.takeWhile { !it.isAfter(last) }.toList()
 }
 
-private fun PersonData.ratio(d: LocalDate) = if (habits.isEmpty()) 0f else doneCount(d).toFloat() / habits.size
 
 @Composable
 fun ProgressScreen(
@@ -153,10 +152,10 @@ fun ProgressScreen(
 @Composable
 private fun PeriodSummary(data: PersonData, days: List<LocalDate>) {
     val p = LocalPalette.current
-    val possible = days.size * data.habits.size
+    val possible = days.sumOf { data.totalOn(it) }
     val ticks = days.sumOf { data.doneCount(it) }
     val pct = if (possible == 0) 0 else Math.round(ticks * 100f / possible)
-    val perfect = days.count { data.habits.isNotEmpty() && data.doneCount(it) == data.habits.size }
+    val perfect = days.count { data.totalOn(it) > 0 && data.doneCount(it) == data.totalOn(it) }
     Card {
         Row(Modifier.padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
             Box(contentAlignment = Alignment.Center) {
@@ -287,8 +286,9 @@ private fun HabitBreakdown(data: PersonData, days: List<LocalDate>) {
         }
         data.habits.forEachIndexed { i, h ->
             if (i > 0) Separator(indent = 64.dp)
-            val n = days.count { data.isDone(h.id, it) }
-            val r = if (days.isEmpty()) 0f else n.toFloat() / days.size
+            val due = days.filter { h.dueOn(it) }
+            val n = due.count { data.isDone(h.id, it) }
+            val r = if (due.isEmpty()) 0f else n.toFloat() / due.size
             val w by animateFloatAsState(r, label = "habitbar")
             val color = habitColor(h.color)
             Row(Modifier.padding(horizontal = 16.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -297,7 +297,7 @@ private fun HabitBreakdown(data: PersonData, days: List<LocalDate>) {
                 Column(Modifier.weight(1f)) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Text(h.name, fontSize = 16.sp, color = p.label, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
-                        Text("$n of ${days.size} days", fontSize = 13.sp, color = p.secondary)
+                        Text("$n of ${due.size} days", fontSize = 13.sp, color = p.secondary)
                     }
                     Spacer(Modifier.height(6.dp))
                     Box(Modifier.fillMaxWidth().height(6.dp).clip(RoundedCornerShape(3.dp)).background(p.fill)) {

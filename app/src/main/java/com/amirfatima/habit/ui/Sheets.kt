@@ -37,6 +37,9 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardCapitalization
@@ -62,6 +65,9 @@ fun EditHabitSheet(
     var name by remember { mutableStateOf(habit?.name ?: "") }
     var emoji by remember { mutableStateOf(habit?.emoji ?: "🎯") }
     var color by remember { mutableStateOf(habit?.color ?: 2) }
+    var days by remember { mutableStateOf(habit?.days?.takeIf { it.isNotEmpty() } ?: (1..7).toSet()) }
+    var target by remember { mutableStateOf(habit?.target ?: 1) }
+    var unit by remember { mutableStateOf(habit?.unit ?: "") }
     var confirmDelete by remember { mutableStateOf(false) }
 
     ModalBottomSheet(
@@ -100,6 +106,75 @@ fun EditHabitSheet(
                         inner()
                     },
                 )
+            }
+            SectionHeader("Repeat")
+            Card {
+                Column(Modifier.padding(12.dp)) {
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                        Habit.DAY_SHORT.forEachIndexed { i, label ->
+                            val d = i + 1
+                            val on = d in days
+                            Box(
+                                Modifier
+                                    .size(40.dp)
+                                    .clip(CircleShape)
+                                    .background(if (on) habitColor(color) else p.fill)
+                                    .clickable {
+                                        // Never allow zero days: unticking the last day keeps it.
+                                        days = if (on && days.size > 1) days - d else days + d
+                                    }
+                                    .semantics { contentDescription = label; selected = on },
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                Text(label.take(1), color = if (on) Color.White else p.secondary,
+                                    fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
+                            }
+                        }
+                    }
+                    Spacer(Modifier.height(10.dp))
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        listOf("Every day" to (1..7).toSet(), "Weekdays" to (1..5).toSet(), "Weekends" to setOf(6, 7)).forEach { (t, set) ->
+                            val sel = days == set
+                            Text(
+                                t, fontSize = 14.sp,
+                                color = if (sel) p.accent else p.secondary,
+                                fontWeight = if (sel) FontWeight.SemiBold else FontWeight.Normal,
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(8.dp))
+                                    .background(if (sel) p.accent.copy(alpha = 0.12f) else p.fill.copy(alpha = 0.5f))
+                                    .clickable { days = set }
+                                    .padding(horizontal = 10.dp, vertical = 6.dp),
+                            )
+                        }
+                    }
+                }
+            }
+            SectionHeader("Daily goal")
+            Card {
+                Row(Modifier.padding(start = 16.dp, end = 8.dp, top = 6.dp, bottom = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Text(
+                        if (target == 1) "Once a day" else "$target ${unit.ifBlank { "times" }} a day",
+                        fontSize = 17.sp, color = p.label, modifier = Modifier.weight(1f),
+                    )
+                    StepButton("−", "Lower goal", enabled = target > 1) { target = (target - 1).coerceAtLeast(1) }
+                    Spacer(Modifier.width(8.dp))
+                    StepButton("+", "Raise goal", enabled = target < 99) { target = (target + 1).coerceAtMost(99) }
+                }
+                if (target > 1) {
+                    Separator(indent = 16.dp)
+                    BasicTextField(
+                        value = unit,
+                        onValueChange = { unit = it.take(16) },
+                        singleLine = true,
+                        textStyle = TextStyle(fontSize = 17.sp, color = p.label),
+                        cursorBrush = SolidColor(p.accent),
+                        modifier = Modifier.fillMaxWidth().padding(16.dp).semantics { contentDescription = "Unit" },
+                        decorationBox = { inner ->
+                            if (unit.isEmpty()) Text("Unit, like glasses or pages", fontSize = 17.sp, color = p.secondary)
+                            inner()
+                        },
+                    )
+                }
             }
             SectionHeader("Colour")
             Card {
@@ -148,7 +223,12 @@ fun EditHabitSheet(
                 enabled = name.isNotBlank(),
                 onClick = {
                     val n = name.trim()
-                    onSave(habit?.copy(name = n, emoji = emoji, color = color) ?: Habit.new(n, emoji, color))
+                    val sched = if (days.size == 7) emptySet() else days
+                    val u = if (target > 1) unit.trim() else ""
+                    onSave(
+                        habit?.copy(name = n, emoji = emoji, color = color, days = sched, target = target, unit = u)
+                            ?: Habit.new(n, emoji, color, sched, target, u),
+                    )
                 },
             )
             if (habit != null) {
@@ -167,6 +247,20 @@ fun EditHabitSheet(
             }
         }
     }
+}
+
+@Composable
+fun StepButton(text: String, label: String, enabled: Boolean = true, size: androidx.compose.ui.unit.Dp = 36.dp, onClick: () -> Unit) {
+    val p = LocalPalette.current
+    Box(
+        Modifier
+            .size(size)
+            .clip(CircleShape)
+            .background(p.fill)
+            .clickable(enabled = enabled, onClick = onClick)
+            .semantics { contentDescription = label },
+        contentAlignment = Alignment.Center,
+    ) { Text(text, fontSize = 20.sp, fontWeight = FontWeight.SemiBold, color = if (enabled) p.accent else p.secondary) }
 }
 
 @Composable
@@ -190,7 +284,8 @@ fun HabitDetailSheet(
 ) {
     val p = LocalPalette.current
     val color = habitColor(habit.color)
-    val last30 = (0 until 30).count { data.isDone(habit.id, today.minusDays(it.toLong())) }
+    val due30 = (0 until 30).map { today.minusDays(it.toLong()) }.filter { habit.dueOn(it) }
+    val last30 = due30.count { data.isDone(habit.id, it) }
     ModalBottomSheet(
         onDismissRequest = onDismiss,
         sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
@@ -207,13 +302,17 @@ fun HabitDetailSheet(
             EmojiBadge(habit.emoji, color, 64.dp)
             Spacer(Modifier.height(10.dp))
             Text(habit.name, fontSize = 22.sp, fontWeight = FontWeight.Bold, color = p.label, textAlign = TextAlign.Center)
+            Text(
+                habit.scheduleText() + if (habit.isCount) " · ${habit.target} ${habit.unit.ifBlank { "times" }} a day" else "",
+                fontSize = 15.sp, color = p.secondary, textAlign = TextAlign.Center,
+            )
             Spacer(Modifier.height(20.dp))
             Row(Modifier.fillMaxWidth()) {
                 Stat("Current streak", "${data.streak(habit.id, today)}", "days", Modifier.weight(1f))
                 Spacer(Modifier.width(10.dp))
                 Stat("Best streak", "${data.bestStreak(habit.id)}", "days", Modifier.weight(1f))
                 Spacer(Modifier.width(10.dp))
-                Stat("Last 30 days", "${Math.round(last30 * 100f / 30)}%", "$last30 of 30", Modifier.weight(1f))
+                Stat("Last 30 days", "${if (due30.isEmpty()) 0 else Math.round(last30 * 100f / due30.size)}%", "$last30 of ${due30.size}", Modifier.weight(1f))
             }
             SectionHeaderFull("Last 5 weeks")
             Card {
@@ -237,6 +336,7 @@ fun HabitDetailSheet(
                                     when {
                                         d == null -> Color.Transparent
                                         data.isDone(habit.id, d) -> color
+                                        !habit.dueOn(d) -> p.fill.copy(alpha = 0.35f)
                                         else -> p.fill
                                     },
                                 ))

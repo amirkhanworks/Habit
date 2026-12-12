@@ -81,6 +81,14 @@ class AppFlowTest {
         checkbox("Exercise").performClick().assertIsOff()
         rule.onNodeWithText("1 of 6 done").assertIsDisplayed()
         rule.onNodeWithText("🔥 1 day streak").assertIsDisplayed()
+        // Count habit: two glasses of water, then one back, then one more
+        rule.onNodeWithContentDescription("Drink water, 0 of 8").performClick()
+        rule.onNodeWithContentDescription("Drink water, 1 of 8").performClick()
+        rule.onNodeWithText("2 of 8 glasses", substring = true).assertIsDisplayed()
+        rule.onNodeWithContentDescription("Remove one from Drink water").performClick()
+        rule.onNodeWithText("1 of 8 glasses", substring = true).assertIsDisplayed()
+        rule.onNodeWithContentDescription("Drink water, 1 of 8").performClick()
+        rule.onNodeWithText("1 of 6 done").assertIsDisplayed()
         screenshot("today-ticked")
 
         // Survives an app restart
@@ -103,11 +111,21 @@ class AppFlowTest {
         rule.onNodeWithText("New Habit").assertIsDisplayed()
         screenshot("add-sheet")
         rule.onNode(hasSetTextAction()).performTextInput("Call parents")
-        rule.onNodeWithText("Add Habit").performClick()
+        // Schedule it for every day except today, and give it a goal of 2 calls
+        val todayShort = Habit.DAY_SHORT[LocalDate.now().dayOfWeek.value - 1]
+        rule.onNodeWithContentDescription(todayShort).performScrollTo().performClick()
+        rule.onNodeWithContentDescription("Raise goal").performScrollTo().performClick()
+        rule.onNodeWithText("2 times a day").assertExists()
+        rule.onNodeWithContentDescription("Unit").performScrollTo().performTextInput("calls")
+        rule.onNodeWithText("2 calls a day").assertExists()
+        screenshot("add-sheet-schedule")
+        rule.onNodeWithText("Add Habit").performScrollTo().performClick()
         rule.waitForIdle()
-        rule.onNodeWithText("Call parents").assertIsDisplayed()
-        rule.onNodeWithText("1 of 7 done").assertIsDisplayed()
+        rule.onNodeWithText("1 of 6 done").assertIsDisplayed() // not due today, so not counted
+        rule.onNode(hasScrollAction()).performScrollToNode(hasText("Call parents"))
+        rule.onNodeWithText("Not scheduled today", ignoreCase = true).assertIsDisplayed()
         screenshot("habit-added")
+        rule.onNode(hasScrollAction()).performScrollToIndex(0)
 
         // Habit details, edit and delete
         rule.onNodeWithText("Read Quran").performClick()
@@ -115,13 +133,13 @@ class AppFlowTest {
         rule.onNodeWithText("Last 5 weeks", substring = true, ignoreCase = true).assertIsDisplayed()
         screenshot("habit-detail")
         rule.onNodeWithText("Edit Habit").performClick()
-        rule.onNodeWithText("Save").assertIsDisplayed()
+        rule.onNodeWithText("Save").assertExists()
         screenshot("edit-sheet")
         rule.onNodeWithText("Delete Habit").performScrollTo().performClick()
         rule.onNodeWithText("Tap again to delete").performClick()
         rule.waitForIdle()
         rule.onNodeWithText("Read Quran").assertDoesNotExist()
-        rule.onNodeWithText("0 of 6 done").assertIsDisplayed()
+        rule.onNodeWithText("0 of 5 done").assertIsDisplayed()
 
         // Partner tab
         rule.onNodeWithText("Amir").performClick()
@@ -153,7 +171,7 @@ class AppFlowTest {
             screenshot("opened-past-day")
             rule.onNodeWithText("Back to Today").performClick()
         }
-        rule.onNodeWithText("0 of 6 done").assertIsDisplayed()
+        rule.onNodeWithText("0 of 5 done").assertIsDisplayed()
 
         // Settings: rename, reminder
         rule.onNodeWithContentDescription("Settings").performClick()

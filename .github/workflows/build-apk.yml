@@ -26,10 +26,34 @@ jobs:
           GOOGLE_SERVICES_JSON: ${{ secrets.GOOGLE_SERVICES_JSON }}
         run: |
           if [ -n "$GOOGLE_SERVICES_JSON" ]; then echo "$GOOGLE_SERVICES_JSON" > app/google-services.json; fi
+      - name: Fixed signing key (so updates install over the old app)
+        env:
+          SIGNING_PASSPHRASE: ${{ secrets.SIGNING_PASSPHRASE }}
+        run: |
+          if [ -z "$SIGNING_PASSPHRASE" ]; then echo "No SIGNING_PASSPHRASE secret yet: using a throwaway debug key."; exit 0; fi
+          if [ -f signing/famir.jks.enc ]; then
+            openssl enc -d -aes-256-cbc -pbkdf2 -iter 300000 -in signing/famir.jks.enc -out app/famir.jks -pass env:SIGNING_PASSPHRASE
+          else
+            # First run: create the key once, store it encrypted with the passphrase only the owner knows.
+            keytool -genkeypair -keystore app/famir.jks -storetype PKCS12 -alias famir -keyalg RSA -keysize 2048 \
+              -validity 10000 -storepass "$SIGNING_PASSPHRASE" -keypass "$SIGNING_PASSPHRASE" -dname "CN=Famir Habits"
+            mkdir -p signing
+            openssl enc -aes-256-cbc -salt -pbkdf2 -iter 300000 -in app/famir.jks -out signing/famir.jks.enc -pass env:SIGNING_PASSPHRASE
+            git config user.name "github-actions[bot]"
+            git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+            git add signing/famir.jks.enc
+            git commit -m "Add encrypted signing key [skip ci]"
+            git push origin "HEAD:${GITHUB_REF_NAME}"
+          fi
+          echo "FAMIR_KEY_PASS=$SIGNING_PASSPHRASE" >> "$GITHUB_ENV"
       - name: Unit tests
         run: gradle testDebugUnitTest
       - name: Build debug APK
         run: gradle assembleDebug --stacktrace
+      - name: Check signing
+        run: |
+          rm -f app/famir.jks
+          "$ANDROID_HOME"/build-tools/*/apksigner verify --print-certs app/build/outputs/apk/debug/app-debug.apk | grep -m2 "DN\|SHA-256" || true
       - name: Rename APK
         run: cp app/build/outputs/apk/debug/app-debug.apk FamirHabits-debug.apk
       - uses: actions/upload-artifact@v4

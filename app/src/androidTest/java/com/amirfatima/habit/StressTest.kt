@@ -166,6 +166,40 @@ class StressTest {
         waitFor("rename reaches amir") { amir.partnerName == "Fatima K" }
     }
 
+    @Test fun nudgesCountsAndSchedulesReachThePartner() {
+        val cloud = FakeCloud()
+        val amir = phone(cloud, "t_na")
+        val fatima = phone(cloud, "t_nf")
+        main { amir.chooseIdentity("amir"); fatima.chooseIdentity("fatima") }
+        var code = ""
+        main { code = amir.createHousehold() }
+        main { assertTrue(fatima.joinHousehold(code)) }
+        idle(amir); idle(fatima)
+        main { fatima.syncNow() }; idle(fatima)
+        val seenBefore = ctx.getSharedPreferences("t_nf", Context.MODE_PRIVATE).getLong("seen_nudge_at", 0)
+        assertTrue("seen marker set on first sync", seenBefore > 0)
+        // Amir nudges, then adds a Mon/Wed/Fri habit; Fatima drinks 3 glasses.
+        Thread.sleep(5)
+        main { amir.sendNudge("nudge") }
+        main { amir.saveHabit(Habit.new("Gym", "💪", 0, days = setOf(1, 3, 5))) }
+        val water = fatima.my.habits.first { it.isCount }
+        main { repeat(3) { fatima.addCount(water.id, today, +1) } }
+        idle(amir); idle(fatima)
+        main { amir.syncNow(); fatima.syncNow() }
+        idle(amir); idle(fatima)
+        main { fatima.syncNow() }
+        waitFor("fatima gets the nudge") { fatima.partner?.nudges?.any { it.kind == "nudge" } == true }
+        waitFor("fatima marks it seen") {
+            ctx.getSharedPreferences("t_nf", Context.MODE_PRIVATE).getLong("seen_nudge_at", 0) > seenBefore
+        }
+        waitFor("fatima sees amir's schedule") { fatima.partner?.habits?.firstOrNull { it.name == "Gym" }?.days == setOf(1, 3, 5) }
+        waitFor("amir sees 3 glasses") { amir.partner?.count(water, today) == 3 }
+        assertFalse(amir.partner!!.isDone(water.id, today))
+        main { repeat(5) { fatima.addCount(water.id, today, +1) } }
+        idle(fatima); main { amir.syncNow() }
+        waitFor("8 of 8 counts as done") { amir.partner?.isDone(water.id, today) == true }
+    }
+
     @Test fun reinstallRestoresButSecondPhoneWithSameNameIsBlocked() {
         val cloud = FakeCloud()
         val old = phone(cloud, "t_old")

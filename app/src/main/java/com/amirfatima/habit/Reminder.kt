@@ -47,7 +47,7 @@ object Reminder {
         val prefs = ctx.getSharedPreferences(AppStore.PREFS, Context.MODE_PRIVATE)
         val left = runCatching {
             val me = PersonData.fromJson(JSONObject(prefs.getString("my_data", "{}")!!))
-            me.habits.size - me.doneCount(LocalDate.now())
+            me.totalOn(LocalDate.now()) - me.doneCount(LocalDate.now())
         }.getOrDefault(-1)
         if (left == 0) return // everything done, no need to nag
         val nm = ctx.getSystemService(NotificationManager::class.java)

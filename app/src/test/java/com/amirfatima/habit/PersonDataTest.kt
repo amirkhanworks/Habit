@@ -39,4 +39,75 @@ class PersonDataTest {
         val back = PersonData.fromJson(org.json.JSONObject(p.toJson().toString()))
         assertEquals(p, back)
     }
+
+    // ---- Schedules ----
+    private val mwf = Habit("g", "Gym", "💪", 0, days = setOf(1, 3, 5)) // 2026-12-12 is a Saturday
+
+    @Test fun scheduleSkipsRestDaysInStreak() {
+        // Done Mon 7, Wed 9, Fri 11. Sat 12 is a rest day: the streak stays 3.
+        val p = listOf(7, 9, 11).fold(PersonData("A", listOf(mwf), emptyMap(), 0)) { acc, d -> acc.toggled("g", LocalDate.of(2026, 12, d)) }
+        assertEquals(3, p.streak("g", today))
+        assertEquals(3, p.bestStreak("g"))
+    }
+
+    @Test fun missedDueDayBreaksStreak() {
+        val p = listOf(7, 11).fold(PersonData("A", listOf(mwf), emptyMap(), 0)) { acc, d -> acc.toggled("g", LocalDate.of(2026, 12, d)) }
+        assertEquals(1, p.streak("g", today))
+    }
+
+    @Test fun restDayIsNotCountedInTotals() {
+        val p = PersonData("A", listOf(h, mwf), emptyMap(), 0).toggled("h1", today)
+        assertEquals(1, p.totalOn(today))
+        assertEquals(1f, p.ratio(today))
+        assertEquals(2, p.totalOn(LocalDate.of(2026, 12, 11)))
+    }
+
+    // ---- Counts ----
+    private val water = Habit("w", "Water", "💧", 0, target = 8, unit = "glasses")
+
+    @Test fun countReachesTargetAndBack() {
+        var p = PersonData("A", listOf(water), emptyMap(), 0)
+        repeat(7) { p = p.withCount(water, today, p.count(water, today) + 1) }
+        assertEquals(7, p.count(water, today)); assertFalse(p.isDone("w", today))
+        p = p.withCount(water, today, 8)
+        assertTrue(p.isDone("w", today))
+        p = p.withCount(water, today, 7)
+        assertFalse(p.isDone("w", today))
+        p = p.withCount(water, today, 0)
+        assertTrue(p.counts.isEmpty()); assertTrue(p.done.isEmpty())
+    }
+
+    @Test fun newFieldsSurviveJson() {
+        val p = PersonData("A", listOf(water, mwf), emptyMap(), 5).withCount(water, today, 3).withNudge("cheer", 99)
+        val back = PersonData.fromJson(org.json.JSONObject(p.toJson().toString()))
+        assertEquals(p, back)
+    }
+
+    @Test fun oldRecordsStillLoad() {
+        val old = """{"name":"A","habits":[{"id":"x","name":"Read","emoji":"📖","color":1}],"done":{"2026-12-12":["x"]},"updatedAt":3}"""
+        val p = PersonData.fromJson(org.json.JSONObject(old))
+        assertTrue(p.habits[0].everyDay); assertEquals(1, p.habits[0].target); assertTrue(p.isDone("x", today))
+    }
+
+    // ---- Nudges ----
+    @Test fun firstSyncDoesNotReplayOldNudges() {
+        val partner = PersonData("F", listOf(h), emptyMap(), 0).withNudge("nudge", 50)
+        val d = PartnerAlerts.decide(partner, "F", null, today, 0, "")
+        assertTrue(d.messages.isEmpty()); assertEquals(50, d.seenNudgeAt)
+    }
+
+    @Test fun newNudgeShowsOnceWithHabitsLeft() {
+        val me = PersonData("A", listOf(h, water), emptyMap(), 0)
+        val partner = PersonData("F", listOf(h), emptyMap(), 0).withNudge("nudge", 50).withNudge("nudge", 60)
+        val d = PartnerAlerts.decide(partner, "Fatima", me, today, 40, "")
+        assertEquals(listOf("Fatima nudged you 👋 2 habits left today."), d.messages)
+        assertTrue(PartnerAlerts.decide(partner, "Fatima", me, today, d.seenNudgeAt, "").messages.isEmpty())
+    }
+
+    @Test fun partnerFinishingTheDayNotifiesOnce() {
+        val partner = PersonData("F", listOf(h, mwf), emptyMap(), 0).toggled("h1", today) // Gym rests on Saturday
+        val d = PartnerAlerts.decide(partner, "Fatima", null, today, 1, "")
+        assertEquals(1, d.messages.size); assertTrue(d.messages[0].contains("finished"))
+        assertTrue(PartnerAlerts.decide(partner, "Fatima", null, today, 1, d.doneDay).messages.isEmpty())
+    }
 }

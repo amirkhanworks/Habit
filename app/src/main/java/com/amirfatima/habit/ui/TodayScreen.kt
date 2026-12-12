@@ -137,7 +137,15 @@ fun TodayScreen(
                 Summary(data, selectedDate, if (isMine) "You" else store.partnerName)
                 Spacer(Modifier.height(16.dp))
             }
+            if (!isMine && store.syncEnabled && selectedDate == today) {
+                item {
+                    NudgeCard(store, data, today)
+                    Spacer(Modifier.height(16.dp))
+                }
+            }
             item {
+                val due = data.habitsOn(selectedDate)
+                val resting = data.habits.filterNot { it.dueOn(selectedDate) }
                 if (data.habits.isEmpty()) {
                     Card {
                         Text(
@@ -146,17 +154,43 @@ fun TodayScreen(
                         )
                     }
                 } else {
-                    Card {
-                        data.habits.forEachIndexed { i, h ->
-                            if (i > 0) Separator(indent = 68.dp)
-                            HabitRow(
-                                h, data, selectedDate, today, isMine,
-                                onToggle = {
-                                    haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-                                    store.toggle(h.id, selectedDate)
-                                },
-                                onOpen = { detail = h },
-                            )
+                    if (due.isEmpty()) {
+                        Card {
+                            Text("Nothing scheduled for this day. Enjoy the rest.", color = p.secondary, modifier = Modifier.padding(20.dp))
+                        }
+                    } else {
+                        Card {
+                            due.forEachIndexed { i, h ->
+                                if (i > 0) Separator(indent = 68.dp)
+                                HabitRow(
+                                    h, data, selectedDate, today, isMine,
+                                    onToggle = {
+                                        haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                                        if (h.isCount) store.addCount(h.id, selectedDate, +1) else store.toggle(h.id, selectedDate)
+                                    },
+                                    onMinus = { store.addCount(h.id, selectedDate, -1) },
+                                    onOpen = { detail = h },
+                                )
+                            }
+                        }
+                    }
+                    if (resting.isNotEmpty()) {
+                        SectionHeader("Not scheduled today")
+                        Card {
+                            resting.forEachIndexed { i, h ->
+                                if (i > 0) Separator(indent = 68.dp)
+                                Row(
+                                    Modifier.fillMaxWidth().clickable { detail = h }.padding(horizontal = 16.dp, vertical = 8.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                ) {
+                                    EmojiBadge(h.emoji, habitColor(h.color))
+                                    Spacer(Modifier.width(12.dp))
+                                    Column(Modifier.weight(1f)) {
+                                        Text(h.name, fontSize = 17.sp, color = p.secondary, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                        Text(h.scheduleText(), fontSize = 13.sp, color = p.secondary)
+                                    }
+                                }
+                            }
                         }
                     }
                 }
@@ -197,8 +231,7 @@ private fun WeekStrip(today: LocalDate, selected: LocalDate, data: PersonData?, 
         for (i in 6 downTo 0) {
             val d = end.minusDays(i.toLong())
             val sel = d == selected
-            val total = data?.habits?.size ?: 0
-            val prog = if (total == 0) 0f else data!!.doneCount(d).toFloat() / total
+            val prog = data?.ratio(d) ?: 0f
             Column(
                 Modifier
                     .clip(RoundedCornerShape(12.dp))
@@ -228,10 +261,11 @@ private fun WeekStrip(today: LocalDate, selected: LocalDate, data: PersonData?, 
 @Composable
 private fun Summary(data: PersonData, date: LocalDate, who: String) {
     val p = LocalPalette.current
-    val total = data.habits.size
+    val total = data.totalOn(date)
     val done = data.doneCount(date)
     val msg = when {
-        total == 0 -> "Add a habit to get started."
+        data.habits.isEmpty() -> "Add a habit to get started."
+        total == 0 -> "A rest day. Nothing scheduled."
         done == total -> "All done. Beautiful day!"
         done == 0 -> "A fresh start. One at a time."
         done * 2 >= total -> "More than halfway there."
@@ -255,11 +289,12 @@ private fun Summary(data: PersonData, date: LocalDate, who: String) {
 @Composable
 private fun HabitRow(
     h: Habit, data: PersonData, date: LocalDate, today: LocalDate, isMine: Boolean,
-    onToggle: () -> Unit, onOpen: () -> Unit,
+    onToggle: () -> Unit, onMinus: () -> Unit, onOpen: () -> Unit,
 ) {
     val p = LocalPalette.current
     val color = habitColor(h.color)
     val streak = data.streak(h.id, today)
+    val count = data.count(h, date)
     Row(
         Modifier
             .fillMaxWidth()
@@ -271,12 +306,55 @@ private fun HabitRow(
         Spacer(Modifier.width(12.dp))
         Column(Modifier.weight(1f)) {
             Text(h.name, fontSize = 17.sp, color = p.label, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            val streakText = if (streak > 0) "🔥 $streak day streak" else "No streak yet"
             Text(
-                if (streak > 0) "🔥 $streak day streak" else "No streak yet",
-                fontSize = 13.sp, color = p.secondary,
+                if (h.isCount) "$count of ${h.target} ${h.unit.ifBlank { "times" }} · $streakText" else streakText,
+                fontSize = 13.sp, color = p.secondary, maxLines = 1, overflow = TextOverflow.Ellipsis,
             )
         }
-        CheckCircle(data.isDone(h.id, date), color, enabled = isMine, label = h.name, onClick = onToggle)
+        if (h.isCount) {
+            if (isMine && count > 0) {
+                StepButton("−", "Remove one from ${h.name}", size = 30.dp, onClick = onMinus)
+                Spacer(Modifier.width(4.dp))
+            }
+            CountCircle(count, h.target, color, enabled = isMine, label = h.name, onClick = onToggle)
+        } else {
+            CheckCircle(data.isDone(h.id, date), color, enabled = isMine, label = h.name, onClick = onToggle)
+        }
+    }
+}
+
+/** Lets you nudge or cheer your partner. Their phone shows it as a notification. */
+@Composable
+private fun NudgeCard(store: AppStore, data: PersonData, today: LocalDate) {
+    val p = LocalPalette.current
+    val left = data.totalOn(today) - data.doneCount(today)
+    val sent = store.lastSent
+    Card {
+        Column(Modifier.padding(16.dp)) {
+            Text(
+                when {
+                    sent != null -> if (sent == "cheer") "Cheer sent to ${store.partnerName} 👏" else "Nudge sent to ${store.partnerName} 👋"
+                    left == 0 && data.totalOn(today) > 0 -> "${store.partnerName} finished everything today!"
+                    else -> "${store.partnerName} has $left left today"
+                },
+                fontSize = 15.sp, fontWeight = FontWeight.SemiBold, color = p.label,
+            )
+            Spacer(Modifier.height(10.dp))
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                listOf("nudge" to "👋 Nudge", "cheer" to "👏 Cheer").forEach { (kind, label) ->
+                    Box(
+                        Modifier
+                            .weight(1f)
+                            .clip(RoundedCornerShape(12.dp))
+                            .background(p.accent.copy(alpha = 0.12f))
+                            .clickable { store.sendNudge(kind) }
+                            .padding(vertical = 12.dp),
+                        contentAlignment = Alignment.Center,
+                    ) { Text(label, color = p.accent, fontSize = 16.sp, fontWeight = FontWeight.SemiBold) }
+                }
+            }
+        }
     }
 }
 

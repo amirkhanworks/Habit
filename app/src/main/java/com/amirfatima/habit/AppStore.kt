@@ -87,8 +87,17 @@ class AppStore(
     val myName get() = my.name.ifBlank { defaultName(meKey) }
     val partnerName get() = partner?.name?.ifBlank { null } ?: defaultName(partnerKey)
 
+    /** Background checks for nudges, only while sharing is on. Skipped in tests (fake cloud). */
+    private val useBackground = remote == null
+
+    private fun backgroundChecks(on: Boolean) {
+        if (!useBackground) return
+        runCatching { if (on) PartnerAlerts.startBackgroundChecks(ctx) else PartnerAlerts.stopBackgroundChecks(ctx) }
+    }
+
     init {
         sync.household = household
+        if (syncEnabled) backgroundChecks(true)
         // Upload anything left over from offline use as soon as the phone is back online.
         runCatching {
             ctx.getSystemService(ConnectivityManager::class.java)?.registerDefaultNetworkCallback(
@@ -124,6 +133,7 @@ class AppStore(
 
     fun leaveHousehold() {
         pushJob?.cancel()
+        backgroundChecks(false)
         prefs.edit().remove("household").remove("partner_data").apply()
         household = ""
         sync.household = ""
@@ -133,13 +143,15 @@ class AppStore(
     }
 
     private fun applyHousehold(code: String) {
-        prefs.edit().putString("household", code).remove("partner_data").apply()
+        // Old nudges from before joining shouldn't pop up as new.
+        prefs.edit().putString("household", code).remove("partner_data").remove("seen_nudge_at").apply()
         household = code
         sync.household = code
         partner = null
         nameConflict = false
         syncStatus = "Not synced yet"
         if (my.updatedAt == 0L) setMy(my.copy(updatedAt = 1), push = false)
+        backgroundChecks(true)
         syncNow()
     }
 
@@ -212,6 +224,25 @@ class AppStore(
         setMy(my.copy(name = n, updatedAt = System.currentTimeMillis()))
     }
 
+    /** Count habits: add (or with -1, remove) one. */
+    fun addCount(habitId: String, date: LocalDate, delta: Int) {
+        val h = my.habits.firstOrNull { it.id == habitId } ?: return
+        setMy(my.withCount(h, date, my.count(h, date) + delta))
+    }
+
+    /** "nudge" or "cheer" of the last thing sent from the partner tab, for a short confirmation. */
+    var lastSent by mutableStateOf<String?>(null)
+        private set
+    private var lastSentJob: Job? = null
+
+    fun sendNudge(kind: String) {
+        if (!syncEnabled) return
+        setMy(my.withNudge(kind))
+        lastSent = kind
+        lastSentJob?.cancel()
+        lastSentJob = scope.launch { delay(4000); lastSent = null }
+    }
+
     fun setReminder(on: Boolean, hour: Int = reminderHour, minute: Int = reminderMinute) {
         reminderOn = on; reminderHour = hour; reminderMinute = minute
         prefs.edit().putBoolean("rem_on", on).putInt("rem_h", hour).putInt("rem_m", minute).apply()
@@ -258,6 +289,7 @@ class AppStore(
                     if (p != null) {
                         partner = p
                         prefs.edit().putString("partner_data", p.toJson().toString()).apply()
+                        runCatching { PartnerAlerts.check(ctx, p, prefs) }
                     }
                 }
             }

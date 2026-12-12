@@ -53,8 +53,15 @@ import java.util.Locale
 @Composable
 fun TodayScreen(store: AppStore, onSettings: () -> Unit) {
     val p = LocalPalette.current
-    val today = remember { LocalDate.now() }
+    val today = store.today
     var date by rememberSaveable { mutableStateOf(today.toString()) }
+    var lastToday by rememberSaveable { mutableStateOf(today.toString()) }
+    LaunchedEffect(today) {
+        // After midnight: follow "today" if it was selected, and keep the selection inside the visible week.
+        val sel = LocalDate.parse(date)
+        if (date == lastToday || sel.isAfter(today) || sel.isBefore(today.minusDays(6))) date = today.toString()
+        lastToday = today.toString()
+    }
     val selectedDate = LocalDate.parse(date)
     var tab by rememberSaveable { mutableStateOf(0) } // 0 = me, 1 = partner
     var editing by remember { mutableStateOf<Habit?>(null) }
@@ -71,7 +78,8 @@ fun TodayScreen(store: AppStore, onSettings: () -> Unit) {
         Modifier
             .fillMaxSize()
             .background(p.bg)
-            .statusBarsPadding(),
+            .statusBarsPadding()
+            .navigationBarsPadding(),
         contentPadding = PaddingValues(start = 16.dp, end = 16.dp, bottom = 40.dp),
     ) {
         item {
@@ -250,7 +258,7 @@ private fun HabitRow(
                 fontSize = 13.sp, color = p.secondary,
             )
         }
-        CheckCircle(data.isDone(h.id, date), color, enabled = isMine, onClick = onToggle)
+        CheckCircle(data.isDone(h.id, date), color, enabled = isMine, label = h.name, onClick = onToggle)
     }
 }
 

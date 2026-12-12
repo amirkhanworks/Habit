@@ -8,6 +8,10 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.selection.toggleable
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -89,19 +93,22 @@ fun ProgressRing(progress: Float, color: Color, size: Dp, stroke: Dp, modifier: 
 
 /** Big round tick-box. Fills with the habit colour when done. */
 @Composable
-fun CheckCircle(done: Boolean, color: Color, enabled: Boolean, onClick: () -> Unit) {
+fun CheckCircle(done: Boolean, color: Color, enabled: Boolean, label: String, onClick: () -> Unit) {
     val p = LocalPalette.current
     val fill by animateColorAsState(if (done) color else Color.Transparent, label = "fill")
     val scale by animateFloatAsState(if (done) 1f else 0.92f, spring(dampingRatio = 0.4f, stiffness = 500f), label = "scale")
     Box(
         Modifier
             .size(44.dp)
-            .clickable(
+            .toggleable(
+                value = done,
                 enabled = enabled,
+                role = Role.Checkbox,
                 interactionSource = remember { MutableInteractionSource() },
                 indication = null,
-                onClick = onClick,
-            ),
+                onValueChange = { onClick() },
+            )
+            .semantics { contentDescription = label },
         contentAlignment = Alignment.Center,
     ) {
         Box(

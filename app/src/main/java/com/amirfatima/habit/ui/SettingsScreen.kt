@@ -53,6 +53,7 @@ fun SettingsScreen(store: AppStore, onBack: () -> Unit) {
     val p = LocalPalette.current
     var name by remember { mutableStateOf(store.myName) }
     var pickTime by remember { mutableStateOf(false) }
+    var confirmSwitch by remember { mutableStateOf(false) }
     val notifPermission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
         store.setReminder(granted)
     }
@@ -90,6 +91,20 @@ fun SettingsScreen(store: AppStore, onBack: () -> Unit) {
             )
         }
         Footnote("Shown to ${store.partnerName} when sharing is on.")
+
+        SectionHeader("This phone")
+        Card {
+            Text(
+                if (confirmSwitch) "Tap again to switch to ${store.partnerName}" else "Switch to ${store.partnerName}",
+                fontSize = 17.sp, color = if (confirmSwitch) p.red else p.accent,
+                modifier = Modifier.fillMaxWidth().clickable {
+                    if (confirmSwitch) {
+                        store.switchIdentity(); name = store.myName; confirmSwitch = false
+                    } else confirmSwitch = true
+                }.padding(16.dp),
+            )
+        }
+        Footnote("Only if you picked the wrong name at setup. The habits and ticks on this phone stay as they are.")
 
         SectionHeader("Reminder")
         Card {

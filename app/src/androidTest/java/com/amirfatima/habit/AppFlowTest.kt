@@ -1,0 +1,140 @@
+package com.amirfatima.habit
+
+import android.content.Context
+import android.graphics.Bitmap
+import android.util.Log
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.test.SemanticsMatcher
+import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.assertIsOff
+import androidx.compose.ui.test.assertIsOn
+import androidx.compose.ui.test.hasContentDescription
+import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.isToggleable
+import androidx.compose.ui.test.junit4.createEmptyComposeRule
+import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.onNodeWithContentDescription
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performTextInput
+import androidx.compose.ui.test.performTextReplacement
+import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.hasScrollAction
+import androidx.compose.ui.test.onFirst
+import androidx.test.core.app.ActivityScenario
+import androidx.test.ext.junit.runners.AndroidJUnit4
+import androidx.test.platform.app.InstrumentationRegistry
+import org.junit.After
+import org.junit.Before
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
+import java.io.File
+import java.time.LocalDate
+
+/** Walks through the whole app like a person would, saving a screenshot at each step. */
+@RunWith(AndroidJUnit4::class)
+class AppFlowTest {
+    @get:Rule val rule = createEmptyComposeRule()
+    private lateinit var scenario: ActivityScenario<MainActivity>
+    private val ctx: Context get() = InstrumentationRegistry.getInstrumentation().targetContext
+    private var shot = 0
+
+    private fun screenshot(name: String) {
+        rule.waitForIdle()
+        Thread.sleep(400) // let animations settle
+        val bmp = InstrumentationRegistry.getInstrumentation().uiAutomation.takeScreenshot() ?: return
+        val dir = File(ctx.getExternalFilesDir(null), "qa").apply { mkdirs() }
+        File(dir, "%02d-%s.png".format(++shot, name)).outputStream().use { bmp.compress(Bitmap.CompressFormat.PNG, 100, it) }
+        Log.i("QA", "screenshot $name")
+    }
+
+    private fun checkbox(name: String) = rule.onNode(isToggleable() and hasContentDescription(name))
+
+    @Before fun fresh() {
+        ctx.getSharedPreferences(AppStore.PREFS, Context.MODE_PRIVATE).edit().clear().commit()
+        File(ctx.getExternalFilesDir(null), "qa").deleteRecursively()
+        scenario = ActivityScenario.launch(MainActivity::class.java)
+    }
+
+    @After fun close() = scenario.close()
+
+    @Test fun fullJourney() {
+        // Onboarding
+        rule.onNodeWithText("Welcome").assertIsDisplayed()
+        screenshot("onboarding")
+        rule.onNodeWithText("Fatima").performClick()
+
+        // Today with starter habits
+        rule.onNodeWithText("Today").assertIsDisplayed()
+        rule.onNodeWithText("0 of 6 done").assertIsDisplayed()
+        screenshot("today-empty")
+
+        // Tick two habits, untick one
+        checkbox("Read Quran").performClick().assertIsOn()
+        checkbox("Exercise").performClick()
+        rule.onNodeWithText("2 of 6 done").assertIsDisplayed()
+        checkbox("Exercise").performClick().assertIsOff()
+        rule.onNodeWithText("1 of 6 done").assertIsDisplayed()
+        rule.onNodeWithText("🔥 1 day streak").assertIsDisplayed()
+        screenshot("today-ticked")
+
+        // Survives an app restart
+        scenario.recreate()
+        rule.onNodeWithText("1 of 6 done").assertIsDisplayed()
+        checkbox("Read Quran").assertIsOn()
+
+        // Yesterday
+        val y = LocalDate.now().minusDays(1).dayOfMonth.toString()
+        rule.onAllNodesWithText(y).onFirst().performClick()
+        rule.onNodeWithText("Yesterday").assertIsDisplayed()
+        rule.onNodeWithText("0 of 6 done").assertIsDisplayed()
+        checkbox("Read Quran").performClick()
+        screenshot("yesterday")
+        rule.onAllNodesWithText(LocalDate.now().dayOfMonth.toString()).onFirst().performClick()
+        rule.onNodeWithText("🔥 2 day streak").assertIsDisplayed()
+
+        // Add a habit
+        rule.onNodeWithContentDescription("Add habit").performClick()
+        rule.onNodeWithText("New Habit").assertIsDisplayed()
+        screenshot("add-sheet")
+        rule.onNode(hasSetTextAction()).performTextInput("Call parents")
+        rule.onNodeWithText("Add Habit").performClick()
+        rule.waitForIdle()
+        rule.onNodeWithText("Call parents").assertIsDisplayed()
+        rule.onNodeWithText("1 of 7 done").assertIsDisplayed()
+        screenshot("habit-added")
+
+        // Habit details, edit and delete
+        rule.onNodeWithText("Read Quran").performClick()
+        rule.onNodeWithText("Best streak").assertIsDisplayed()
+        screenshot("habit-detail")
+        rule.onNodeWithText("Edit Habit").performClick()
+        rule.onNodeWithText("Save").assertIsDisplayed()
+        screenshot("edit-sheet")
+        rule.onNodeWithText("Delete Habit").performScrollTo().performClick()
+        rule.onNodeWithText("Tap again to delete").performClick()
+        rule.waitForIdle()
+        rule.onNodeWithText("Read Quran").assertDoesNotExist()
+        rule.onNodeWithText("0 of 6 done").assertIsDisplayed()
+
+        // Partner tab
+        rule.onNodeWithText("Amir").performClick()
+        rule.onNodeWithText("Sharing isn't switched on yet").assertIsDisplayed()
+        screenshot("partner-tab")
+        rule.onNodeWithText("Fatima").performClick()
+
+        // Settings: rename, reminder
+        rule.onNodeWithContentDescription("Settings").performClick()
+        rule.onNodeWithText("Settings").assertIsDisplayed()
+        rule.onNode(hasText("Fatima") and hasSetTextAction()).performTextReplacement("Fatima K")
+        rule.onNodeWithText("Daily reminder").assertIsDisplayed()
+        screenshot("settings")
+        rule.onNodeWithText("Today").performClick()
+        rule.onNodeWithText("Fatima K").assertIsDisplayed()
+        screenshot("renamed")
+    }
+
+    private fun hasSetTextAction() = SemanticsMatcher.keyIsDefined(androidx.compose.ui.semantics.SemanticsActions.SetText)
+}

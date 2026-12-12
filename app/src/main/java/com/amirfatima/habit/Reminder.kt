@@ -36,7 +36,8 @@ object Reminder {
         var next = LocalDateTime.of(LocalDate.now(), LocalTime.of(h, m))
         if (!next.isAfter(LocalDateTime.now())) next = next.plusDays(1)
         val at = next.atZone(ZoneId.systemDefault()).toInstant().toEpochMilli()
-        am.setInexactRepeating(AlarmManager.RTC_WAKEUP, at, AlarmManager.INTERVAL_DAY, pi)
+        // One-shot, re-armed after each firing. Repeating inexact alarms can drift by hours.
+        am.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, at, pi)
     }
 
     fun notify(ctx: Context) {
@@ -68,7 +69,9 @@ object Reminder {
 
 class ReminderReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
-        if (intent.action == Intent.ACTION_BOOT_COMPLETED) Reminder.schedule(context)
-        else Reminder.notify(context)
+        when (intent.action) {
+            null -> { Reminder.notify(context); Reminder.schedule(context) }
+            else -> Reminder.schedule(context) // boot, app update, clock or time zone change
+        }
     }
 }

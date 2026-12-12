@@ -10,8 +10,11 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import org.json.JSONObject
+import java.time.LocalDate
 import java.time.LocalTime
 import java.time.format.DateTimeFormatter
 
@@ -49,6 +52,12 @@ class AppStore(private val ctx: Context) {
     var syncing by mutableStateOf(false)
         private set
 
+    /** Refreshed whenever the app comes to the front, so "today" rolls over at midnight. */
+    var today by mutableStateOf(LocalDate.now())
+        private set
+
+    fun refreshToday() { today = LocalDate.now() }
+
     val myName get() = my.name.ifBlank { defaultName(meKey) }
     val partnerName get() = partner?.name?.ifBlank { null } ?: defaultName(partnerKey)
 
@@ -60,8 +69,19 @@ class AppStore(private val ctx: Context) {
     fun chooseIdentity(key: String) {
         prefs.edit().putString("me", key).apply()
         meKey = key
-        if (my.name.isBlank()) setMy(my.copy(name = defaultName(key)), push = false)
+        // A tiny non-zero timestamp: enough to share the starter list with the partner,
+        // but older than any real data in the cloud (so a reinstall restores it).
+        if (my.name.isBlank()) setMy(my.copy(name = defaultName(key), updatedAt = 1), push = false)
         syncNow()
+    }
+
+    /** For a wrong pick at setup: this phone's data moves over to the other person. */
+    fun switchIdentity() {
+        val newKey = partnerKey
+        prefs.edit().putString("me", newKey).remove("partner_data").apply()
+        meKey = newKey
+        partner = null
+        setMy(my.copy(name = defaultName(newKey), updatedAt = System.currentTimeMillis()))
     }
 
     private var pushJob: Job? = null
@@ -78,7 +98,7 @@ class AppStore(private val ctx: Context) {
         }
     }
 
-    fun toggle(habitId: String, date: java.time.LocalDate) = setMy(my.toggled(habitId, date))
+    fun toggle(habitId: String, date: LocalDate) = setMy(my.toggled(habitId, date))
 
     fun saveHabit(h: Habit) {
         val list = my.habits.toMutableList()
@@ -113,7 +133,11 @@ class AppStore(private val ctx: Context) {
         scope.launch { runSync(pullMine = true) }
     }
 
-    private suspend fun runSync(pullMine: Boolean) {
+    private val syncLock = Mutex()
+
+    private suspend fun runSync(pullMine: Boolean) = syncLock.withLock { runSyncLocked(pullMine) }
+
+    private suspend fun runSyncLocked(pullMine: Boolean) {
         val me = meKey ?: return
         syncing = true
         try {

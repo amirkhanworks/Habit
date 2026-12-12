@@ -8,7 +8,7 @@ import java.net.URLEncoder
 
 /**
  * Tiny Firebase client over REST: anonymous sign-in plus one Firestore document per person
- * at people/{key}. Keeps the APK free of the Firebase SDK. Runs on a background thread.
+ * at households/{code}/people/{key}. Keeps the APK free of the Firebase SDK. Runs on a background thread.
  */
 class Sync(private val prefs: SharedPreferences) {
     private val apiKey = BuildConfig.FB_API_KEY
@@ -63,8 +63,13 @@ class Sync(private val prefs: SharedPreferences) {
         return id
     }
 
-    private fun docUrl(key: String) =
-        "https://firestore.googleapis.com/v1/projects/$project/databases/(default)/documents/people/$key"
+    /** The household code is a long random secret both phones share; it is part of the path. */
+    var household: String = ""
+
+    private fun docUrl(key: String): String {
+        require(household.length >= 20) { "No sharing code yet" }
+        return "https://firestore.googleapis.com/v1/projects/$project/databases/(default)/documents/households/$household/people/$key"
+    }
 
     fun push(key: String, data: PersonData) {
         val body = JSONObject().put(

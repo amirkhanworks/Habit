@@ -1,6 +1,7 @@
 package com.amirfatima.habit.ui
 
 import android.Manifest
+import android.content.Intent
 import android.os.Build
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -37,6 +38,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -54,6 +56,9 @@ fun SettingsScreen(store: AppStore, onBack: () -> Unit) {
     var name by remember { mutableStateOf(store.myName) }
     var pickTime by remember { mutableStateOf(false) }
     var confirmSwitch by remember { mutableStateOf(false) }
+    var joinCode by remember { mutableStateOf("") }
+    var joinError by remember { mutableStateOf(false) }
+    val context = LocalContext.current
     val notifPermission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
         store.setReminder(granted)
     }
@@ -136,20 +141,72 @@ fun SettingsScreen(store: AppStore, onBack: () -> Unit) {
         Footnote("Only sent if you still have habits left that day.")
 
         SectionHeader("Sharing with ${store.partnerName}")
-        Card {
-            Row(Modifier.padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
-                Text("Status", fontSize = 17.sp, color = p.label, modifier = Modifier.weight(1f))
-                Text(if (store.syncing) "Syncing…" else store.syncStatus, fontSize = 15.sp, color = p.secondary, textAlign = TextAlign.End)
+        if (!store.syncAvailable) {
+            Card { Text("Sharing isn't available in this build.", fontSize = 17.sp, color = p.secondary, modifier = Modifier.padding(16.dp)) }
+        } else if (!store.syncEnabled) {
+            Card {
+                Text(
+                    "Create a sharing code", fontSize = 17.sp, color = p.accent,
+                    modifier = Modifier.fillMaxWidth().clickable { store.createHousehold() }.padding(16.dp),
+                )
+                Separator()
+                Row(Modifier.padding(horizontal = 16.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+                    BasicTextField(
+                        value = joinCode,
+                        onValueChange = { joinCode = it.take(40); joinError = false },
+                        singleLine = true,
+                        textStyle = TextStyle(fontSize = 17.sp, color = p.label),
+                        cursorBrush = SolidColor(p.accent),
+                        modifier = Modifier.weight(1f).padding(vertical = 10.dp),
+                        decorationBox = { inner ->
+                            if (joinCode.isEmpty()) Text("Or paste ${store.partnerName}'s code", fontSize = 17.sp, color = p.secondary)
+                            inner()
+                        },
+                    )
+                    Text(
+                        "Join", fontSize = 17.sp, fontWeight = FontWeight.SemiBold,
+                        color = if (joinCode.isBlank()) p.secondary else p.accent,
+                        modifier = Modifier.clickable(enabled = joinCode.isNotBlank()) {
+                            joinError = !store.joinHousehold(joinCode)
+                        }.padding(start = 12.dp, top = 10.dp, bottom = 10.dp),
+                    )
+                }
             }
-            if (store.syncEnabled) {
+            Footnote(
+                if (joinError) "That code doesn't look right. It should look like abcd-efgh-jkmn-pqrs-tuvw."
+                else "One of you creates a code and sends it to the other, who pastes it here. You only do this once.",
+            )
+        } else {
+            Card {
+                Row(Modifier.padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Text("Status", fontSize = 17.sp, color = p.label, modifier = Modifier.weight(1f))
+                    Text(if (store.syncing) "Syncing…" else store.syncStatus, fontSize = 15.sp, color = p.secondary, textAlign = TextAlign.End)
+                }
                 Separator()
                 Text(
                     "Sync now", fontSize = 17.sp, color = p.accent,
                     modifier = Modifier.fillMaxWidth().clickable { store.syncNow() }.padding(16.dp),
                 )
+                Separator()
+                Row(Modifier.padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Column(Modifier.weight(1f)) {
+                        Text("Sharing code", fontSize = 17.sp, color = p.label)
+                        Text(store.household, fontSize = 15.sp, color = p.secondary)
+                    }
+                    Text(
+                        "Send", fontSize = 17.sp, color = p.accent,
+                        modifier = Modifier.clickable {
+                            val send = Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(
+                                Intent.EXTRA_TEXT,
+                                "My Habits sharing code: ${store.household}\nOpen Habits > Settings > paste it under Sharing.",
+                            )
+                            context.startActivity(Intent.createChooser(send, "Send sharing code"))
+                        }.padding(start = 12.dp),
+                    )
+                }
             }
+            Footnote("Keep this code between the two of you. Anyone with it can see your habits.")
         }
-        if (!store.syncEnabled) Footnote("Sharing turns on in a later update, once the online sync is connected.")
 
         SectionHeader("About")
         Card {

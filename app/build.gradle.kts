@@ -8,8 +8,10 @@ plugins {
 
 // Sync switches on automatically when app/google-services.json is present.
 // We read the two values we need instead of using the Firebase SDK.
-var fbApiKey = ""
-var fbProjectId = ""
+// Fallback: values in gradle.properties (they ship inside every APK anyway, so they aren't secret;
+// access is protected by the Firestore rules in firestore.rules).
+var fbApiKey = (findProperty("fbApiKey") as String?) ?: ""
+var fbProjectId = (findProperty("fbProjectId") as String?) ?: ""
 val gs = file("google-services.json")
 if (gs.exists()) {
     @Suppress("UNCHECKED_CAST")

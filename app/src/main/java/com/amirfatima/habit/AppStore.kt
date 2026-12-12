@@ -28,7 +28,40 @@ class AppStore(private val ctx: Context) {
     private val prefs = ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
     private val sync = Sync(prefs)
-    val syncEnabled get() = sync.enabled
+    /** Firebase is built into this APK. Sharing also needs the household code. */
+    val syncAvailable get() = sync.enabled
+    var household by mutableStateOf(prefs.getString("household", "") ?: "")
+        private set
+    val syncEnabled get() = sync.enabled && household.length >= 20
+
+    init { sync.household = household }
+
+    /** Makes a new random sharing code (about 100 bits), like k3f9-x2m8-....  */
+    fun createHousehold(): String {
+        val chars = "abcdefghjkmnpqrstuvwxyz23456789"
+        val rnd = java.security.SecureRandom()
+        val code = (0 until 5).joinToString("-") { (0 until 4).map { chars[rnd.nextInt(chars.length)] }.joinToString("") }
+        setHousehold(code)
+        return code
+    }
+
+    /** Returns false if the code doesn't look right. */
+    fun joinHousehold(input: String): Boolean {
+        val code = input.trim().lowercase().replace(" ", "")
+        if (!Regex("^[a-z0-9]{4}(-[a-z0-9]{4}){4}$").matches(code)) return false
+        setHousehold(code)
+        return true
+    }
+
+    private fun setHousehold(code: String) {
+        prefs.edit().putString("household", code).remove("partner_data").apply()
+        household = code
+        sync.household = code
+        partner = null
+        syncStatus = "Not synced yet"
+        if (my.updatedAt == 0L) my = my.copy(updatedAt = 1)
+        syncNow()
+    }
 
     /** "amir" or "fatima": who this phone belongs to. Null until onboarding. */
     var meKey by mutableStateOf(prefs.getString("me", null))
@@ -47,7 +80,7 @@ class AppStore(private val ctx: Context) {
     var reminderMinute by mutableStateOf(prefs.getInt("rem_m", 0))
         private set
 
-    var syncStatus by mutableStateOf(if (sync.enabled) "Not synced yet" else "Not set up yet")
+    var syncStatus by mutableStateOf(if (sync.enabled && (prefs.getString("household", "") ?: "").length >= 20) "Not synced yet" else "Not set up yet")
         private set
     var syncing by mutableStateOf(false)
         private set
@@ -89,7 +122,7 @@ class AppStore(private val ctx: Context) {
     private fun setMy(d: PersonData, push: Boolean = true) {
         my = d
         prefs.edit().putString("my_data", d.toJson().toString()).apply()
-        if (push && sync.enabled && meKey != null) {
+        if (push && syncEnabled && meKey != null) {
             pushJob?.cancel()
             pushJob = scope.launch {
                 delay(800) // batch quick taps into one upload
@@ -129,7 +162,7 @@ class AppStore(private val ctx: Context) {
     }
 
     fun syncNow() {
-        if (!sync.enabled || meKey == null || syncing) return
+        if (!syncEnabled || meKey == null || syncing) return
         scope.launch { runSync(pullMine = true) }
     }
 

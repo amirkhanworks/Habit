@@ -122,7 +122,7 @@ class AppFlowTest {
 
         // Partner tab
         rule.onNodeWithText("Amir").performClick()
-        rule.onNodeWithText("Sharing isn't switched on yet").assertIsDisplayed()
+        rule.onNode(hasText("Sharing isn't switched on yet") or hasText("Connect with Amir")).assertIsDisplayed()
         screenshot("partner-tab")
         rule.onNodeWithText("Fatima").performClick()
 

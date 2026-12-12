@@ -273,13 +273,20 @@ private fun PartnerEmpty(store: AppStore) {
             ) { Text("🤝", fontSize = 28.sp) }
             Spacer(Modifier.height(12.dp))
             Text(
-                if (store.syncEnabled) "Waiting for ${store.partnerName}" else "Sharing isn't switched on yet",
+                when {
+                    store.syncEnabled -> "Waiting for ${store.partnerName}"
+                    store.syncAvailable -> "Connect with ${store.partnerName}"
+                    else -> "Sharing isn't switched on yet"
+                },
                 fontSize = 17.sp, fontWeight = FontWeight.SemiBold, color = p.label,
             )
             Spacer(Modifier.height(6.dp))
             Text(
-                if (store.syncEnabled) "${store.partnerName}'s progress will appear here once they open the app on their phone."
-                else "Once sync is set up, you'll see ${store.partnerName}'s habits and progress here.",
+                when {
+                    store.syncEnabled -> "${store.partnerName}'s progress will appear here once they open the app with the same sharing code."
+                    store.syncAvailable -> "Go to Settings, then Sharing. One of you creates a code and the other pastes it."
+                    else -> "Once sync is set up, you'll see ${store.partnerName}'s habits and progress here."
+                },
                 fontSize = 15.sp, color = p.secondary, textAlign = androidx.compose.ui.text.style.TextAlign.Center,
             )
         }

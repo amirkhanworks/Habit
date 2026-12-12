@@ -1,0 +1,17 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Each household is a long random code that only the two phones know.
+    // Signed-in (anonymous) users can read or write a person's doc only if they know the code.
+    // Listing is not allowed, so codes can't be discovered.
+    match /households/{code}/people/{person} {
+      allow get: if request.auth != null && code.size() >= 20;
+      allow create, update: if request.auth != null
+        && code.size() >= 20
+        && person in ['amir', 'fatima']
+        && request.resource.data.keys().hasOnly(['data'])
+        && request.resource.data.data is string
+        && request.resource.data.data.size() < 500000;
+    }
+  }
+}

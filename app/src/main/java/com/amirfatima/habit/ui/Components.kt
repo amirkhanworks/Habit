@@ -137,6 +137,7 @@ fun CountCircle(count: Int, target: Int, color: Color, enabled: Boolean, label: 
                 enabled = enabled,
                 interactionSource = remember { MutableInteractionSource() },
                 indication = null,
+                role = Role.Button,
                 onClick = onClick,
             )
             .semantics { contentDescription = "$label, $count of $target" },

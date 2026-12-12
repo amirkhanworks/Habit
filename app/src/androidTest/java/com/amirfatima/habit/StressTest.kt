@@ -200,6 +200,41 @@ class StressTest {
         waitFor("8 of 8 counts as done") { amir.partner?.isDone(water.id, today) == true }
     }
 
+    @Test fun nudgeSpamIsLimitedAndCountTapsBatch() {
+        val cloud = FakeCloud()
+        val amir = phone(cloud, "t_sa")
+        main { amir.chooseIdentity("amir") }
+        main { amir.createHousehold() }
+        idle(amir)
+        var sent = 0
+        main { repeat(20) { if (amir.sendNudge("nudge")) sent++ } }
+        assertEquals(1, sent)
+        main { assertTrue(amir.sendNudge("cheer")) }
+        // 40 quick taps on a count habit end as one correct number in the cloud, with few uploads.
+        val water = amir.my.habits.first { it.isCount }
+        val before = cloud.pushes.get()
+        main { repeat(40) { amir.addCount(water.id, today, +1) } }
+        idle(amir)
+        waitFor("cloud has 40") { cloud.doc(amir.household, "amir")?.count(water, today) == 40 }
+        assertTrue("uploads were batched", cloud.pushes.get() - before <= 3)
+        assertTrue(cloud.doc(amir.household, "amir")!!.isDone(water.id, today))
+        // Lowering the goal below what's logged keeps it done; raising it above un-ticks it.
+        main { amir.saveHabit(water.copy(target = 50)) }
+        assertFalse(amir.my.isDone(water.id, today))
+        main { amir.addCount(water.id, today, -1) }
+        assertEquals(39, amir.my.count(water, today))
+    }
+
+    @Test fun switchingNameResetsNudgeMarker() {
+        val cloud = FakeCloud()
+        val a = phone(cloud, "t_sw")
+        main { a.chooseIdentity("amir"); a.createHousehold() }
+        idle(a)
+        ctx.getSharedPreferences("t_sw", Context.MODE_PRIVATE).edit().putLong("seen_nudge_at", 123).commit()
+        main { a.switchIdentity() }
+        assertTrue(ctx.getSharedPreferences("t_sw", Context.MODE_PRIVATE).getLong("seen_nudge_at", 0) != 123L)
+    }
+
     @Test fun reinstallRestoresButSecondPhoneWithSameNameIsBlocked() {
         val cloud = FakeCloud()
         val old = phone(cloud, "t_old")

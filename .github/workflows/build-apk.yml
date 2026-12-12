@@ -30,7 +30,11 @@ jobs:
         env:
           SIGNING_PASSPHRASE: ${{ secrets.SIGNING_PASSPHRASE }}
         run: |
-          if [ -z "$SIGNING_PASSPHRASE" ]; then echo "No SIGNING_PASSPHRASE secret yet: using a throwaway debug key."; exit 0; fi
+          if [ -z "$SIGNING_PASSPHRASE" ]; then
+            # Once the fixed key exists, never ship an APK with another key: it wouldn't install over the app.
+            if [ -f signing/famir.jks.enc ]; then echo "::error::SIGNING_PASSPHRASE secret is missing"; exit 1; fi
+            echo "No SIGNING_PASSPHRASE secret yet: using a throwaway debug key."; exit 0
+          fi
           if [ -f signing/famir.jks.enc ]; then
             openssl enc -d -aes-256-cbc -pbkdf2 -iter 300000 -in signing/famir.jks.enc -out app/famir.jks -pass env:SIGNING_PASSPHRASE
           else
@@ -53,7 +57,9 @@ jobs:
       - name: Check signing
         run: |
           rm -f app/famir.jks
-          "$ANDROID_HOME"/build-tools/*/apksigner verify --print-certs app/build/outputs/apk/debug/app-debug.apk | grep -m2 "DN\|SHA-256" || true
+          SIGNER=$(ls -d "$ANDROID_HOME"/build-tools/*/ | sort -V | tail -1)apksigner
+          "$SIGNER" verify --print-certs app/build/outputs/apk/debug/app-debug.apk | tee signer.txt | grep -m2 "DN\|SHA-256"
+          if [ -f signing/famir.jks.enc ] && ! grep -q "CN=Famir Habits" signer.txt; then echo "::error::APK not signed with the fixed key"; exit 1; fi
       - name: Rename APK
         run: cp app/build/outputs/apk/debug/app-debug.apk FamirHabits-debug.apk
       - uses: actions/upload-artifact@v4

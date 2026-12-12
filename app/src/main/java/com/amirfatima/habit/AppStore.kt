@@ -169,7 +169,7 @@ class AppStore(
     /** For a wrong pick at setup: this phone's data moves over to the other person. */
     fun switchIdentity() {
         val newKey = partnerKey
-        prefs.edit().putString("me", newKey).remove("partner_data").apply()
+        prefs.edit().putString("me", newKey).remove("partner_data").remove("seen_nudge_at").remove("partner_done_day").apply()
         meKey = newKey
         partner = null
         nameConflict = false
@@ -199,12 +199,7 @@ class AppStore(
         setMy(my.toggled(habitId, date))
     }
 
-    fun saveHabit(h: Habit) {
-        val list = my.habits.toMutableList()
-        val i = list.indexOfFirst { it.id == h.id }
-        if (i >= 0) list[i] = h else list.add(h)
-        setMy(my.copy(habits = list, updatedAt = System.currentTimeMillis()))
-    }
+    fun saveHabit(h: Habit) = setMy(my.withHabit(h))
 
     fun deleteHabit(id: String) =
         setMy(my.copy(habits = my.habits.filterNot { it.id == id }, updatedAt = System.currentTimeMillis()))
@@ -235,12 +230,21 @@ class AppStore(
         private set
     private var lastSentJob: Job? = null
 
-    fun sendNudge(kind: String) {
-        if (!syncEnabled) return
-        setMy(my.withNudge(kind))
+    /** Returns false (and sends nothing) if the same kind was sent in the last 30 seconds. */
+    fun sendNudge(kind: String): Boolean {
+        if (!syncEnabled) return false
+        val now = System.currentTimeMillis()
+        if (my.nudges.any { it.kind == kind && now - it.at in 0 until 30_000 }) {
+            lastSent = "wait"
+            lastSentJob?.cancel()
+            lastSentJob = scope.launch { delay(3000); lastSent = null }
+            return false
+        }
+        setMy(my.withNudge(kind, now))
         lastSent = kind
         lastSentJob?.cancel()
         lastSentJob = scope.launch { delay(4000); lastSent = null }
+        return true
     }
 
     fun setReminder(on: Boolean, hour: Int = reminderHour, minute: Int = reminderMinute) {

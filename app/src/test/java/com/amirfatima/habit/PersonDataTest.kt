@@ -110,4 +110,39 @@ class PersonDataTest {
         assertEquals(1, d.messages.size); assertTrue(d.messages[0].contains("finished"))
         assertTrue(PartnerAlerts.decide(partner, "Fatima", null, today, 1, d.doneDay).messages.isEmpty())
     }
+
+    // ---- Final QA fixes ----
+    @Test fun loweringGoalRechecksLoggedDays() {
+        var p = PersonData("A", listOf(water), emptyMap(), 0).withCount(water, today, 5)
+        assertFalse(p.isDone("w", today))
+        p = p.withHabit(water.copy(target = 4))
+        assertTrue(p.isDone("w", today))
+        p = p.withHabit(water.copy(target = 10))
+        assertFalse(p.isDone("w", today))
+        assertEquals(5, p.count(p.habits[0], today))
+    }
+
+    @Test fun turningCountHabitIntoPlainKeepsLoggedDaysDone() {
+        val p = PersonData("A", listOf(water), emptyMap(), 0).withCount(water, today, 2).withHabit(water.copy(target = 1, unit = ""))
+        assertTrue(p.isDone("w", today))
+    }
+
+    @Test fun scheduleTexts() {
+        assertEquals("Every day", h.scheduleText())
+        assertEquals("Mon, Wed, Fri", mwf.scheduleText())
+        assertEquals("Every day except Sat", h.copy(days = setOf(1, 2, 3, 4, 5, 7)).scheduleText())
+        assertEquals("Weekdays", h.copy(days = setOf(1, 2, 3, 4, 5)).scheduleText())
+    }
+
+    @Test fun nudgeListStaysSmall() {
+        var p = PersonData("A", listOf(h), emptyMap(), 0)
+        repeat(50) { p = p.withNudge("nudge", it.toLong() + 1) }
+        assertEquals(10, p.nudges.size); assertEquals(50L, p.nudges.last().at)
+    }
+
+    @Test fun streakSurvivesLongGapsWithoutHanging() {
+        val p = PersonData("A", listOf(mwf), emptyMap(), 0)
+        assertEquals(0, p.streak("g", today))
+        assertEquals(0, p.streak("missing", today))
+    }
 }

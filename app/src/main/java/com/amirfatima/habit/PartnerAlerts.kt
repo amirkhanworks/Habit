@@ -65,7 +65,8 @@ object PartnerAlerts {
         return Decision(out, seen, day)
     }
 
-    /** Checks a pulled partner record and shows any new notifications. */
+    /** Checks a pulled partner record and shows any new notifications. Synchronized so the app and the background check never both show one. */
+    @Synchronized
     fun check(
         ctx: Context, partner: PersonData,
         prefs: android.content.SharedPreferences = ctx.getSharedPreferences(AppStore.PREFS, Context.MODE_PRIVATE),
@@ -76,7 +77,7 @@ object PartnerAlerts {
         }
         val me = prefs.getString("my_data", null)?.let { runCatching { PersonData.fromJson(JSONObject(it)) }.getOrNull() }
         val d = decide(partner, name, me, LocalDate.now(), prefs.getLong("seen_nudge_at", 0), prefs.getString("partner_done_day", "") ?: "")
-        prefs.edit().putLong("seen_nudge_at", d.seenNudgeAt).putString("partner_done_day", d.doneDay).apply()
+        prefs.edit().putLong("seen_nudge_at", d.seenNudgeAt).putString("partner_done_day", d.doneDay).commit()
         d.messages.forEachIndexed { i, m -> show(ctx, 100 + i, m) }
     }
 

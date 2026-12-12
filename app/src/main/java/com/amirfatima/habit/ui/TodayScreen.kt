@@ -334,6 +334,8 @@ private fun NudgeCard(store: AppStore, data: PersonData, today: LocalDate) {
         Column(Modifier.padding(16.dp)) {
             Text(
                 when {
+                    sent == "wait" -> "Already sent. Give ${store.partnerName} a moment 🙂"
+                    sent != null && store.syncStatus.startsWith("Offline") -> "You're offline. It will send when you're back online."
                     sent != null -> if (sent == "cheer") "Cheer sent to ${store.partnerName} 👏" else "Nudge sent to ${store.partnerName} 👋"
                     left == 0 && data.totalOn(today) > 0 -> "${store.partnerName} finished everything today!"
                     else -> "${store.partnerName} has $left left today"

@@ -40,6 +40,7 @@ data class Habit(
         everyDay -> "Every day"
         days == setOf(1, 2, 3, 4, 5) -> "Weekdays"
         days == setOf(6, 7) -> "Weekends"
+        days.size == 6 -> "Every day except " + DAY_SHORT[((1..7).first { it !in days }) - 1]
         else -> days.sorted().joinToString(", ") { DAY_SHORT[it - 1] }
     }
 
@@ -166,6 +167,27 @@ data class PersonData(
         if (v == 0) day.remove(h.id) else day[h.id] = v
         if (day.isEmpty()) c.remove(key) else c[key] = day
         return copy(done = withDone(h.id, key, v >= h.target), counts = c, updatedAt = System.currentTimeMillis())
+    }
+
+    /**
+     * Saves an edited habit. If a count habit's goal changed, days already logged are re-checked
+     * against the new goal, so the tick and the totals always agree.
+     */
+    fun withHabit(h: Habit, at: Long = System.currentTimeMillis()): PersonData {
+        val list = habits.toMutableList()
+        val i = list.indexOfFirst { it.id == h.id }
+        val old = list.getOrNull(i)
+        if (i >= 0) list[i] = h else list.add(h)
+        var d = done
+        if (old != null && old.target != h.target) {
+            counts.forEach { (key, day) ->
+                val n = day[h.id] ?: return@forEach
+                val set = d[key].orEmpty()
+                val next = if (n >= h.target) set + h.id else set - h.id
+                d = d.toMutableMap().also { m -> if (next.isEmpty()) m.remove(key) else m[key] = next }
+            }
+        }
+        return copy(habits = list, done = d, updatedAt = at)
     }
 
     /** Adds a nudge or cheer, keeping only the latest few. */

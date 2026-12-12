@@ -36,6 +36,8 @@ data class PersonData(
     val habits: List<Habit>,
     val done: Map<String, Set<String>>,
     val updatedAt: Long,
+    /** Random id of the phone that owns this record, to catch two phones using the same name. */
+    val device: String = "",
 ) {
     fun isDone(habitId: String, date: LocalDate) = done[date.toString()]?.contains(habitId) == true
 
@@ -79,6 +81,13 @@ data class PersonData(
             .put("habits", JSONArray(habits.map { it.toJson() }))
             .put("done", d)
             .put("updatedAt", updatedAt)
+            .put("device", device)
+    }
+
+    /** What gets uploaded: the last ~13 months of ticks, so the cloud record stays small forever. */
+    fun forUpload(today: LocalDate): PersonData {
+        val cutoff = today.minusDays(400).toString()
+        return copy(done = done.filterKeys { it >= cutoff })
     }
 
     companion object {
@@ -95,6 +104,7 @@ data class PersonData(
                 (0 until hs.length()).map { Habit.fromJson(hs.getJSONObject(it)) },
                 done,
                 o.optLong("updatedAt", 0),
+                o.optString("device", ""),
             )
         }
 

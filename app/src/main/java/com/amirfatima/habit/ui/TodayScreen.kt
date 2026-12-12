@@ -70,6 +70,15 @@ fun TodayScreen(store: AppStore, onSettings: () -> Unit) {
     val haptic = LocalHapticFeedback.current
 
     LaunchedEffect(tab) { if (tab == 1) store.syncNow() }
+    // Roll "today" over at midnight even if the app stays open.
+    LaunchedEffect(Unit) {
+        while (true) {
+            val now = java.time.LocalDateTime.now()
+            val next = now.toLocalDate().plusDays(1).atStartOfDay()
+            kotlinx.coroutines.delay(java.time.Duration.between(now, next).toMillis() + 1000)
+            store.refreshToday()
+        }
+    }
 
     val isMine = tab == 0
     val data: PersonData? = if (isMine) store.my else store.partner
@@ -283,7 +292,7 @@ private fun PartnerEmpty(store: AppStore) {
             Spacer(Modifier.height(6.dp))
             Text(
                 when {
-                    store.syncEnabled -> "${store.partnerName}'s progress will appear here once they open the app with the same sharing code."
+                    store.syncEnabled -> "${store.partnerName}'s progress will appear here once they join with the same sharing code. If you each created your own code, one of you should stop sharing and paste the other's."
                     store.syncAvailable -> "Go to Settings, then Sharing. One of you creates a code and the other pastes it."
                     else -> "Once sync is set up, you'll see ${store.partnerName}'s habits and progress here."
                 },

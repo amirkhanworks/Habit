@@ -58,6 +58,7 @@ fun SettingsScreen(store: AppStore, onBack: () -> Unit) {
     var confirmSwitch by remember { mutableStateOf(false) }
     var joinCode by remember { mutableStateOf("") }
     var joinError by remember { mutableStateOf(false) }
+    var confirmLeave by remember { mutableStateOf(false) }
     val context = LocalContext.current
     val notifPermission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
         store.setReminder(granted)
@@ -153,7 +154,7 @@ fun SettingsScreen(store: AppStore, onBack: () -> Unit) {
                 Row(Modifier.padding(horizontal = 16.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
                     BasicTextField(
                         value = joinCode,
-                        onValueChange = { joinCode = it.take(40); joinError = false },
+                        onValueChange = { joinCode = it.take(300); joinError = false },
                         singleLine = true,
                         textStyle = TextStyle(fontSize = 17.sp, color = p.label),
                         cursorBrush = SolidColor(p.accent),
@@ -173,7 +174,7 @@ fun SettingsScreen(store: AppStore, onBack: () -> Unit) {
                 }
             }
             Footnote(
-                if (joinError) "That code doesn't look right. It should look like abcd-efgh-jkmn-pqrs-tuvw."
+                if (joinError) "No sharing code found. It looks like abcd-efgh-jkmn-pqrs-tuvw. You can paste the whole message."
                 else "One of you creates a code and sends it to the other, who pastes it here. You only do this once.",
             )
         } else {
@@ -205,7 +206,20 @@ fun SettingsScreen(store: AppStore, onBack: () -> Unit) {
                     )
                 }
             }
-            Footnote("Keep this code between the two of you. Anyone with it can see your habits.")
+            Footnote(
+                if (store.nameConflict) "Another phone in this household is already set up as ${store.myName}. If that's a mistake, use \"Switch to ${store.partnerName}\" above on the right phone."
+                else "Keep this code between the two of you. Anyone with it can see your habits.",
+            )
+            Spacer(Modifier.height(12.dp))
+            Card {
+                Text(
+                    if (confirmLeave) "Tap again to stop sharing" else "Stop sharing",
+                    fontSize = 17.sp, color = p.red,
+                    modifier = Modifier.fillMaxWidth().clickable {
+                        if (confirmLeave) { store.leaveHousehold(); confirmLeave = false } else confirmLeave = true
+                    }.padding(16.dp),
+                )
+            }
         }
 
         SectionHeader("About")

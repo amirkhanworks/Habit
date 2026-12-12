@@ -21,6 +21,8 @@ class SyncTest {
     @get:Rule val rule = createEmptyComposeRule()
 
     @Test fun createCodeAndSync() {
+        // Writes to the real Firebase project, so it only runs when asked: -Pandroid.testInstrumentationRunnerArguments.live=true
+        assumeTrue(InstrumentationRegistry.getArguments().getString("live") == "true")
         assumeTrue(BuildConfig.FB_API_KEY.isNotEmpty())
         val ctx = InstrumentationRegistry.getInstrumentation().targetContext
         ctx.getSharedPreferences(AppStore.PREFS, Context.MODE_PRIVATE).edit().clear().commit()

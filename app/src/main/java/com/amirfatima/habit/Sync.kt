@@ -7,14 +7,22 @@ import java.net.HttpURLConnection
 import java.net.URL
 import java.net.URLEncoder
 
+/** The cloud side of sharing. A fake one is used in tests so real data is never touched. */
+interface Remote {
+    val enabled: Boolean
+    var household: String
+    fun push(key: String, data: PersonData)
+    fun pull(key: String): PersonData?
+}
+
 /**
  * Tiny Firebase client over REST: anonymous sign-in plus one Firestore document per person
  * at households/{code}/people/{key}. Keeps the APK free of the Firebase SDK. Runs on a background thread.
  */
-class Sync(private val prefs: SharedPreferences) {
+class Sync(private val prefs: SharedPreferences) : Remote {
     private val apiKey = BuildConfig.FB_API_KEY
     private val project = BuildConfig.FB_PROJECT_ID
-    val enabled get() = apiKey.isNotEmpty() && project.isNotEmpty()
+    override val enabled get() = apiKey.isNotEmpty() && project.isNotEmpty()
 
     /**
      * One request, retried on network errors. Android's built-in HTTP stack can reuse a pooled
@@ -91,14 +99,14 @@ class Sync(private val prefs: SharedPreferences) {
     }
 
     /** The household code is a long random secret both phones share; it is part of the path. */
-    var household: String = ""
+    override var household: String = ""
 
     private fun docUrl(key: String): String {
         require(household.length >= 20) { "No sharing code yet" }
         return "https://firestore.googleapis.com/v1/projects/$project/databases/(default)/documents/households/$household/people/$key"
     }
 
-    fun push(key: String, data: PersonData) {
+    override fun push(key: String, data: PersonData) {
         val body = JSONObject().put(
             "fields", JSONObject().put("data", JSONObject().put("stringValue", data.toJson().toString())),
         ).toString()
@@ -106,7 +114,7 @@ class Sync(private val prefs: SharedPreferences) {
         if (code !in 200..299) throw RuntimeException("Upload failed ($code): ${text.take(120)}")
     }
 
-    fun pull(key: String): PersonData? {
+    override fun pull(key: String): PersonData? {
         val (code, text) = http("GET", docUrl(key), null, token())
         if (code == 404) return null
         if (code !in 200..299) throw RuntimeException("Download failed ($code): ${text.take(120)}")

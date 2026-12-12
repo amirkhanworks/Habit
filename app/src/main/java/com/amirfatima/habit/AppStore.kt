@@ -1,6 +1,8 @@
 package com.amirfatima.habit
 
 import android.content.Context
+import android.net.ConnectivityManager
+import android.net.Network
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
@@ -14,54 +16,42 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import org.json.JSONObject
+import java.io.IOException
 import java.time.LocalDate
 import java.time.LocalTime
 import java.time.format.DateTimeFormatter
+import java.util.UUID
 
 /** App state. Each phone owns one person's data and can read the partner's through sync. */
-class AppStore(private val ctx: Context) {
+class AppStore(
+    private val ctx: Context,
+    remote: Remote? = null,
+    prefsName: String = PREFS,
+    private val pushDelayMs: Long = 800,
+) {
     companion object {
         const val PREFS = "habit"
         val PEOPLE = listOf("amir" to "Amir", "fatima" to "Fatima")
+        private val CODE = Regex("[a-z0-9]{4}(-[a-z0-9]{4}){4}")
+
+        /** Finds a sharing code anywhere in pasted text, e.g. the whole "My Habits sharing code: ..." message. */
+        fun extractCode(input: String): String? =
+            CODE.find(input.lowercase().replace(Regex("[\\s\\u00a0]"), ""))?.value
     }
 
-    private val prefs = ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+    private val prefs = ctx.getSharedPreferences(prefsName, Context.MODE_PRIVATE)
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
-    private val sync = Sync(prefs)
+    private val sync: Remote = remote ?: Sync(prefs)
+
+    /** Random id for this install, used to spot two phones set up as the same person. */
+    private val deviceId: String = prefs.getString("device", null)
+        ?: UUID.randomUUID().toString().also { prefs.edit().putString("device", it).apply() }
+
     /** Firebase is built into this APK. Sharing also needs the household code. */
     val syncAvailable get() = sync.enabled
     var household by mutableStateOf(prefs.getString("household", "") ?: "")
         private set
     val syncEnabled get() = sync.enabled && household.length >= 20
-
-    init { sync.household = household }
-
-    /** Makes a new random sharing code (about 100 bits), like k3f9-x2m8-....  */
-    fun createHousehold(): String {
-        val chars = "abcdefghjkmnpqrstuvwxyz23456789"
-        val rnd = java.security.SecureRandom()
-        val code = (0 until 5).joinToString("-") { (0 until 4).map { chars[rnd.nextInt(chars.length)] }.joinToString("") }
-        applyHousehold(code)
-        return code
-    }
-
-    /** Returns false if the code doesn't look right. */
-    fun joinHousehold(input: String): Boolean {
-        val code = input.trim().lowercase().replace(" ", "")
-        if (!Regex("^[a-z0-9]{4}(-[a-z0-9]{4}){4}$").matches(code)) return false
-        applyHousehold(code)
-        return true
-    }
-
-    private fun applyHousehold(code: String) {
-        prefs.edit().putString("household", code).remove("partner_data").apply()
-        household = code
-        sync.household = code
-        partner = null
-        syncStatus = "Not synced yet"
-        if (my.updatedAt == 0L) my = my.copy(updatedAt = 1)
-        syncNow()
-    }
 
     /** "amir" or "fatima": who this phone belongs to. Null until onboarding. */
     var meKey by mutableStateOf(prefs.getString("me", null))
@@ -80,24 +70,80 @@ class AppStore(private val ctx: Context) {
     var reminderMinute by mutableStateOf(prefs.getInt("rem_m", 0))
         private set
 
-    var syncStatus by mutableStateOf(if (sync.enabled && (prefs.getString("household", "") ?: "").length >= 20) "Not synced yet" else "Not set up yet")
+    var syncStatus by mutableStateOf(if (syncEnabled) "Not synced yet" else "Not set up yet")
         private set
     var syncing by mutableStateOf(false)
         private set
+    /** True when another phone is already using this person's name in the same household. */
+    var nameConflict by mutableStateOf(false)
+        private set
 
-    /** Refreshed whenever the app comes to the front, so "today" rolls over at midnight. */
+    /** Kept current on resume and at midnight, so "today" rolls over. */
     var today by mutableStateOf(LocalDate.now())
         private set
 
-    fun refreshToday() { today = LocalDate.now() }
+    fun refreshToday() { if (today != LocalDate.now()) today = LocalDate.now() }
 
     val myName get() = my.name.ifBlank { defaultName(meKey) }
     val partnerName get() = partner?.name?.ifBlank { null } ?: defaultName(partnerKey)
+
+    init {
+        sync.household = household
+        // Upload anything left over from offline use as soon as the phone is back online.
+        runCatching {
+            ctx.getSystemService(ConnectivityManager::class.java)?.registerDefaultNetworkCallback(
+                object : ConnectivityManager.NetworkCallback() {
+                    override fun onAvailable(network: Network) { scope.launch { syncNow() } }
+                },
+            )
+        }
+    }
 
     private fun defaultName(key: String?) = PEOPLE.firstOrNull { it.first == key }?.second ?: ""
 
     private fun loadData(k: String) =
         prefs.getString(k, null)?.let { runCatching { PersonData.fromJson(JSONObject(it)) }.getOrNull() }
+
+    // ---------- Household (sharing code) ----------
+
+    /** Makes a new random sharing code (about 100 bits), like k3f9-x2m8-....  */
+    fun createHousehold(): String {
+        val chars = "abcdefghjkmnpqrstuvwxyz23456789"
+        val rnd = java.security.SecureRandom()
+        val code = (0 until 5).joinToString("-") { (0 until 4).map { chars[rnd.nextInt(chars.length)] }.joinToString("") }
+        applyHousehold(code)
+        return code
+    }
+
+    /** Accepts the bare code or the whole shared message. Returns false if no code is found. */
+    fun joinHousehold(input: String): Boolean {
+        val code = extractCode(input) ?: return false
+        applyHousehold(code)
+        return true
+    }
+
+    fun leaveHousehold() {
+        pushJob?.cancel()
+        prefs.edit().remove("household").remove("partner_data").apply()
+        household = ""
+        sync.household = ""
+        partner = null
+        nameConflict = false
+        syncStatus = "Not set up yet"
+    }
+
+    private fun applyHousehold(code: String) {
+        prefs.edit().putString("household", code).remove("partner_data").apply()
+        household = code
+        sync.household = code
+        partner = null
+        nameConflict = false
+        syncStatus = "Not synced yet"
+        if (my.updatedAt == 0L) setMy(my.copy(updatedAt = 1), push = false)
+        syncNow()
+    }
+
+    // ---------- Identity ----------
 
     fun chooseIdentity(key: String) {
         prefs.edit().putString("me", key).apply()
@@ -114,8 +160,13 @@ class AppStore(private val ctx: Context) {
         prefs.edit().putString("me", newKey).remove("partner_data").apply()
         meKey = newKey
         partner = null
-        setMy(my.copy(name = defaultName(newKey), updatedAt = System.currentTimeMillis()))
+        nameConflict = false
+        // Push only after checking the cloud, so we never overwrite the other person's real record.
+        setMy(my.copy(name = defaultName(newKey), updatedAt = System.currentTimeMillis()), push = false)
+        syncNow()
     }
+
+    // ---------- Edits ----------
 
     private var pushJob: Job? = null
 
@@ -125,13 +176,16 @@ class AppStore(private val ctx: Context) {
         if (push && syncEnabled && meKey != null) {
             pushJob?.cancel()
             pushJob = scope.launch {
-                delay(800) // batch quick taps into one upload
+                delay(pushDelayMs) // batch quick taps into one upload
                 runSync(pullMine = false)
             }
         }
     }
 
-    fun toggle(habitId: String, date: LocalDate) = setMy(my.toggled(habitId, date))
+    fun toggle(habitId: String, date: LocalDate) {
+        if (my.habits.none { it.id == habitId }) return
+        setMy(my.toggled(habitId, date))
+    }
 
     fun saveHabit(h: Habit) {
         val list = my.habits.toMutableList()
@@ -152,8 +206,11 @@ class AppStore(private val ctx: Context) {
         setMy(my.copy(habits = list, updatedAt = System.currentTimeMillis()))
     }
 
-    fun rename(newName: String) =
-        setMy(my.copy(name = newName.trim(), updatedAt = System.currentTimeMillis()))
+    fun rename(newName: String) {
+        val n = newName.trim()
+        if (n.isEmpty() || n == my.name) return
+        setMy(my.copy(name = n, updatedAt = System.currentTimeMillis()))
+    }
 
     fun setReminder(on: Boolean, hour: Int = reminderHour, minute: Int = reminderMinute) {
         reminderOn = on; reminderHour = hour; reminderMinute = minute
@@ -161,8 +218,13 @@ class AppStore(private val ctx: Context) {
         Reminder.schedule(ctx)
     }
 
+    // ---------- Sync ----------
+
+    private var pendingSync = false
+
     fun syncNow() {
-        if (!syncEnabled || meKey == null || syncing) return
+        if (!syncEnabled || meKey == null) return
+        if (syncing) { pendingSync = true; return } // run once more when the current sync ends
         scope.launch { runSync(pullMine = true) }
     }
 
@@ -172,17 +234,25 @@ class AppStore(private val ctx: Context) {
 
     private suspend fun runSyncLocked(pullMine: Boolean) {
         val me = meKey ?: return
+        if (!syncEnabled) return
         syncing = true
         try {
             withContext(Dispatchers.IO) {
-                if (pullMine) {
-                    // After a reinstall, restore this person's own data from the cloud.
-                    val remote = sync.pull(me)
-                    if (remote != null && remote.updatedAt > my.updatedAt) {
-                        withContext(Dispatchers.Main) { setMy(remote, push = false) }
+                // Always look at our own cloud record first (cheap, and it protects against overwrites).
+                val remote = sync.pull(me)
+                if (remote != null && remote.device.isNotEmpty() && remote.device != deviceId) {
+                    if (my.updatedAt <= 1) {
+                        // Fresh install on a new phone: restore this person's data and take it over.
+                        withContext(Dispatchers.Main) { setMy(remote.copy(device = deviceId), push = false) }
+                    } else {
+                        withContext(Dispatchers.Main) { nameConflict = true }
+                        throw NameConflict()
                     }
+                } else if (pullMine && remote != null && remote.updatedAt > my.updatedAt) {
+                    withContext(Dispatchers.Main) { setMy(remote.copy(device = deviceId), push = false) }
                 }
-                if (my.updatedAt > 0) sync.push(me, my)
+                withContext(Dispatchers.Main) { nameConflict = false }
+                if (my.updatedAt > 0) sync.push(me, my.copy(device = deviceId).forUpload(LocalDate.now()))
                 val p = sync.pull(partnerKey)
                 withContext(Dispatchers.Main) {
                     if (p != null) {
@@ -192,10 +262,17 @@ class AppStore(private val ctx: Context) {
                 }
             }
             syncStatus = "Synced at " + LocalTime.now().format(DateTimeFormatter.ofPattern("h:mm a"))
+        } catch (e: NameConflict) {
+            syncStatus = "Another phone is using ${myName}'s name"
+        } catch (e: IOException) {
+            syncStatus = "Offline. Will sync when you're back online."
         } catch (e: Exception) {
-            syncStatus = "Couldn't sync: " + (e.message ?: "no connection")
+            syncStatus = "Couldn't sync. Will try again."
         } finally {
             syncing = false
+            if (pendingSync) { pendingSync = false; scope.launch { runSync(pullMine = true) } }
         }
     }
+
+    private class NameConflict : Exception()
 }

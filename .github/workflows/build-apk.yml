@@ -82,7 +82,7 @@ jobs:
             mkdir -p qa && adb pull /sdcard/Android/data/com.amirfatima.habit/files/qa qa/light || true
             adb logcat -d > qa/logcat.txt || true
             adb shell cmd uimode night yes
-            gradle connectedDebugAndroidTest -Pandroid.injected.androidTest.leaveApksInstalledAfterRun=true || true
+            gradle connectedDebugAndroidTest -Pandroid.testInstrumentationRunnerArguments.class=com.amirfatima.habit.AppFlowTest -Pandroid.injected.androidTest.leaveApksInstalledAfterRun=true || true
             adb pull /sdcard/Android/data/com.amirfatima.habit/files/qa qa/dark || true
             adb shell cmd uimode night no
       - name: Collect results

@@ -43,7 +43,7 @@ class AppFlowTest {
 
     private fun screenshot(name: String) {
         rule.waitForIdle()
-        Thread.sleep(400) // let animations settle
+        Thread.sleep(900) // let animations and window changes settle
         val bmp = InstrumentationRegistry.getInstrumentation().uiAutomation.takeScreenshot() ?: return
         val dir = File(ctx.getExternalFilesDir(null), "qa").apply { mkdirs() }
         File(dir, "%02d-%s.png".format(++shot, name)).outputStream().use { bmp.compress(Bitmap.CompressFormat.PNG, 100, it) }
@@ -109,6 +109,7 @@ class AppFlowTest {
         // Habit details, edit and delete
         rule.onNodeWithText("Read Quran").performClick()
         rule.onNodeWithText("Best streak").assertIsDisplayed()
+        rule.onNodeWithText("Last 5 weeks", substring = true, ignoreCase = true).assertIsDisplayed()
         screenshot("habit-detail")
         rule.onNodeWithText("Edit Habit").performClick()
         rule.onNodeWithText("Save").assertIsDisplayed()

@@ -117,7 +117,7 @@ fun CheckCircle(done: Boolean, color: Color, enabled: Boolean, label: String, on
                 .size(30.dp)
                 .clip(CircleShape)
                 .background(fill)
-                .border(2.dp, if (done) color else p.fill, CircleShape),
+                .border(2.dp, if (done) color else p.ring, CircleShape),
             contentAlignment = Alignment.Center,
         ) {
             if (done) Icon(Icons.Rounded.Check, null, tint = Color.White, modifier = Modifier.size(20.dp))
@@ -153,7 +153,7 @@ fun Segmented(options: List<String>, selected: Int, onSelect: (Int) -> Unit, mod
                 Modifier
                     .weight(1f)
                     .clip(RoundedCornerShape(7.dp))
-                    .background(if (sel) p.card else Color.Transparent)
+                    .background(if (sel) p.segment else Color.Transparent)
                     .clickable { onSelect(i) }
                     .padding(vertical = 7.dp),
                 contentAlignment = Alignment.Center,

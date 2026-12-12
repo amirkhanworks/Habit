@@ -223,7 +223,7 @@ private fun Summary(data: PersonData, date: LocalDate, who: String) {
         Row(Modifier.padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
             Box(contentAlignment = Alignment.Center) {
                 ProgressRing(if (total == 0) 0f else done.toFloat() / total, p.green, 64.dp, 8.dp)
-                Text("${if (total == 0) 0 else done * 100 / total}%", fontSize = 14.sp, fontWeight = FontWeight.SemiBold, color = p.label)
+                Text("${if (total == 0) 0 else Math.round(done * 100f / total)}%", fontSize = 14.sp, fontWeight = FontWeight.SemiBold, color = p.label)
             }
             Spacer(Modifier.width(16.dp))
             Column {

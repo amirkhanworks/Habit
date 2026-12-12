@@ -60,7 +60,7 @@ fun EditHabitSheet(
 ) {
     val p = LocalPalette.current
     var name by remember { mutableStateOf(habit?.name ?: "") }
-    var emoji by remember { mutableStateOf(habit?.emoji ?: HabitEmojis.first()) }
+    var emoji by remember { mutableStateOf(habit?.emoji ?: "🎯") }
     var color by remember { mutableStateOf(habit?.color ?: 2) }
     var confirmDelete by remember { mutableStateOf(false) }
 
@@ -191,9 +191,14 @@ fun HabitDetailSheet(
     val p = LocalPalette.current
     val color = habitColor(habit.color)
     val last30 = (0 until 30).count { data.isDone(habit.id, today.minusDays(it.toLong())) }
-    ModalBottomSheet(onDismissRequest = onDismiss, containerColor = p.bg) {
+    ModalBottomSheet(
+        onDismissRequest = onDismiss,
+        sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
+        containerColor = p.bg,
+    ) {
         Column(
             Modifier
+                .verticalScroll(rememberScrollState())
                 .padding(horizontal = 16.dp)
                 .navigationBarsPadding()
                 .padding(bottom = 16.dp),
@@ -208,7 +213,7 @@ fun HabitDetailSheet(
                 Spacer(Modifier.width(10.dp))
                 Stat("Best streak", "${data.bestStreak(habit.id)}", "days", Modifier.weight(1f))
                 Spacer(Modifier.width(10.dp))
-                Stat("Last 30 days", "${last30 * 100 / 30}%", "$last30 of 30", Modifier.weight(1f))
+                Stat("Last 30 days", "${Math.round(last30 * 100f / 30)}%", "$last30 of 30", Modifier.weight(1f))
             }
             SectionHeaderFull("Last 5 weeks")
             Card {

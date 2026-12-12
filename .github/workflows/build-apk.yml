@@ -31,19 +31,19 @@ jobs:
       - name: Build debug APK
         run: gradle assembleDebug --stacktrace
       - name: Rename APK
-        run: cp app/build/outputs/apk/debug/app-debug.apk Habits-debug.apk
+        run: cp app/build/outputs/apk/debug/app-debug.apk FamirHabits-debug.apk
       - uses: actions/upload-artifact@v4
         with:
-          name: Habits-debug
-          path: Habits-debug.apk
+          name: FamirHabits-debug
+          path: FamirHabits-debug.apk
       - name: Publish as a pre-release
         id: release
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           TAG="build-${GITHUB_RUN_NUMBER}"
-          gh release create "$TAG" Habits-debug.apk --target "$GITHUB_SHA" --prerelease \
-            --title "Habits debug build ${GITHUB_RUN_NUMBER}" --notes "Debug APK built from ${GITHUB_SHA::7}."
+          gh release create "$TAG" FamirHabits-debug.apk --target "$GITHUB_SHA" --prerelease \
+            --title "Famir Habits debug build ${GITHUB_RUN_NUMBER}" --notes "Debug APK built from ${GITHUB_SHA::7}."
           echo "tag=$TAG" >> "$GITHUB_OUTPUT"
 
   e2e:

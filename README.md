@@ -1,4 +1,4 @@
-# Habits
+# Famir Habits
 
 A minimal, Apple-style daily habit tracker for Amir and Fatima (Android, Jetpack Compose).
 

@@ -198,7 +198,7 @@ fun SettingsScreen(store: AppStore, onBack: () -> Unit) {
                         modifier = Modifier.clickable {
                             val send = Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(
                                 Intent.EXTRA_TEXT,
-                                "My Habits sharing code: ${store.household}\nOpen Habits > Settings > paste it under Sharing.",
+                                "My Famir Habits sharing code: ${store.household}\nOpen Famir Habits > Settings > paste it under Sharing.",
                             )
                             context.startActivity(Intent.createChooser(send, "Send sharing code"))
                         }.padding(start = 12.dp),
